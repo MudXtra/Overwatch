@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Tile downscale (MIT). The container is linux/amd64 only, so the macOS and Windows native assets SkiaSharp pulls in are not shipped. -->
+    <PackageReference Include="SkiaSharp" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" />
+    <PackageReference Include="SkiaSharp.NativeAssets.macOS" ExcludeAssets="all" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Win32" ExcludeAssets="all" />
+  </ItemGroup>
+
+  <!-- The image is linux/amd64 only: keep SkiaSharp's linux-x64 native library and drop the other twelve Linux builds
+       (~77 MB) from the publish output. The host probes only the running RID, so the deps.json entries for the others are inert. -->
+  <Target Name="KeepOnlyLinuxX64SkiaNative" AfterTargets="Publish">
+    <ItemGroup>
+      <_ForeignSkiaNative Include="$(PublishDir)runtimes/*/native/libSkiaSharp.so" Exclude="$(PublishDir)runtimes/linux-x64/native/libSkiaSharp.so" />
+    </ItemGroup>
+    <Delete Files="@(_ForeignSkiaNative)" />
+  </Target>
+
+  <ItemGroup>
+    <ProjectReference Include="..\CameraSecurityDashboard.Application\CameraSecurityDashboard.Application.csproj" />
+    <ProjectReference Include="..\CameraSecurityDashboard.Contracts\CameraSecurityDashboard.Contracts.csproj" />
+    <ProjectReference Include="..\CameraSecurityDashboard.Infrastructure\CameraSecurityDashboard.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,3 @@
+# Vendored upstream licence text is stored byte for byte: it is published with CRLF line endings and its SHA-256 is recorded
+# in PROVENANCE.md, so git must neither normalise it nor report the carriage returns as trailing whitespace.
+src/CameraSecurityDashboard.Client/wwwroot/vendor/mdi-7.4.47/LICENSE -text whitespace=cr-at-eol

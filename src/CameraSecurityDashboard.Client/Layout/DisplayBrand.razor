@@ -1,0 +1,16 @@
+@using CameraSecurityDashboard.Client.Services
+@using CameraSecurityDashboard.Client.Theme
+
+<a href="" class="brand" aria-label="@Display.Name home">
+    <span class="brand-mark" aria-hidden="true">
+        <svg class="brand-icon" viewBox="0 0 24 24" focusable="false" data-display-icon="@Glyph.Id"><path d="@Glyph.PathData" /></svg>
+    </span>
+    <span><strong data-display-name>@Display.Name</strong><small>Camera security dashboard</small></span>
+</a>
+
+@code {
+    [Parameter, EditorRequired] public DashboardDisplay Display { get; set; } = DashboardDisplay.Default;
+
+    // The icon id only selects one of the client's own glyphs; it is never written into the markup.
+    private DisplayGlyph Glyph => DisplayIcons.Resolve(Display.Icon);
+}

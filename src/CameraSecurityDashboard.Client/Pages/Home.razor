@@ -1,0 +1,143 @@
+@page "/"
+@implements IAsyncDisposable
+@inject DashboardClientState Dashboard
+@inject IJSRuntime JS
+@inject NavigationManager Navigation
+
+<PageTitle>Monitor · @Dashboard.Display.Name</PageTitle>
+
+@if (!_initialized && Dashboard.ConnectionState is ClientConnectionState.Loading)
+{
+    <section class="page-state" aria-live="polite"><span class="loading-mark"></span><h1>Opening the dashboard</h1><p>Verifying current camera and alarm truth…</p></section>
+}
+else if (Dashboard.ConnectionState is ClientConnectionState.NotSignedIn)
+{
+    <NotSignedInState />
+}
+else if (Dashboard.Bootstrap?.IsSetup is true)
+{
+    <section class="page-state" aria-live="polite" data-setup-state>
+        <h1>No cameras configured yet</h1>
+        <p>Demo mode has been exited and this installation has no cameras or sirens of its own yet.</p>
+        <p>
+            Add cameras under <a href="settings" class="text-link">Settings</a>: pick Home Assistant snapshot and
+            live entities in the camera editor, then activate the inventory. An activation saved from setup takes
+            effect when the add-on restarts.
+        </p>
+        <p>
+            Alternatively, open this add-on's Configuration tab in Home Assistant (Settings &rarr; Add-ons &rarr;
+            Configuration), set a Ring stream entity option and save; the add-on restarts into live mode.
+        </p>
+        <p>Siren setup in the dashboard arrives in a later release.</p>
+    </section>
+}
+else
+{
+    @if (Dashboard.ConnectionState is not ClientConnectionState.Online)
+    {
+        <div class="connection-banner" role="status">
+            <strong>@ConnectionLabel.</strong> The shell is available, but cached content is not live coverage and alarm activation is unavailable.
+            <button type="button" class="button secondary" @onclick="RetryAsync">Retry</button>
+        </div>
+    }
+    <MonitorView Bootstrap="@CurrentBootstrap" Preferences="@Dashboard.Preferences"
+                 FocusedCameraId="@Dashboard.FocusedCameraId" FocusReason="@Dashboard.FocusReason"
+                 HasSuspendedPin="@Dashboard.HasSuspendedPin" CanReturnToPinnedCamera="@Dashboard.CanReturnToPinnedCamera"
+                 MediaPath="@Dashboard.MediaPath"
+                 ConnectionState="@Dashboard.ConnectionState" PendingAlarmIntent="@Dashboard.PendingAlarmIntent"
+                 AlarmError="@Dashboard.AlarmError" AlarmRequestPending="@Dashboard.AlarmRequestPending"
+                 SelectCamera="Dashboard.SelectCameraAsync" PinCamera="Dashboard.PinCameraAsync"
+                 ClearPin="Dashboard.ClearPinAsync" SetAudioEnabled="Dashboard.SetAudioEnabledAsync"
+                 RequestAlarmConfirmation="Dashboard.RequestAlarmConfirmationAsync"
+                 ConfirmAlarm="Dashboard.ConfirmAlarmAsync" CancelAlarmConfirmation="Dashboard.CancelAlarmConfirmation"
+                 StopAlarm="Dashboard.StopAlarmAsync" ReturnToPinnedCamera="ReturnToPinnedCameraAsync" />
+}
+
+@code {
+    private bool _initialized;
+    private DotNetObjectReference<Home>? _connectivityReference;
+    private Guid? IncidentId
+    {
+        get
+        {
+            var value = new Uri(Navigation.Uri).Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries)
+                .Select(part => part.Split('=', 2))
+                .FirstOrDefault(part => part.Length == 2 && part[0].Equals("incident", StringComparison.OrdinalIgnoreCase));
+            return value is not null && Guid.TryParse(Uri.UnescapeDataString(value[1]), out var incidentId) ? incidentId : null;
+        }
+    }
+
+    private DashboardBootstrap CurrentBootstrap => Dashboard.Bootstrap ?? DashboardBootstrap.CreateFixture() with
+    {
+        Health = new("healthy", "offline", "unknown", "unknown", "unknown"),
+        Alarm = new(AlarmState.Unknown, []),
+    };
+
+    private string ConnectionLabel => Dashboard.ConnectionState switch
+    {
+        ClientConnectionState.Offline => "Offline",
+        ClientConnectionState.Resynchronizing => "Sequence gap detected — resynchronizing",
+        ClientConnectionState.Error => "Dashboard unavailable",
+        _ => "Connecting",
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        Dashboard.Changed += OnDashboardChanged;
+        await Dashboard.InitializeAsync();
+        _initialized = true;
+        if (IncidentId is { } incidentId)
+        {
+            await Dashboard.FocusNotificationIncidentAsync(incidentId);
+        }
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!_initialized) return;
+        if (IncidentId is { } incidentId && Dashboard.DeepLinkedIncidentId != incidentId)
+        {
+            await Dashboard.FocusNotificationIncidentAsync(incidentId);
+        }
+        else if (IncidentId is null && Dashboard.DeepLinkedIncidentId is not null)
+        {
+            await Dashboard.ReturnFromNotificationIncidentAsync();
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        _connectivityReference = DotNetObjectReference.Create(this);
+        var online = await JS.InvokeAsync<bool>("watchfloorConnectivity.start", _connectivityReference);
+        Dashboard.SetBrowserOnline(online);
+    }
+
+    [JSInvokable]
+    public void SetBrowserOnline(bool online) => Dashboard.SetBrowserOnline(online);
+
+    private Task RetryAsync() => Dashboard.InitializeAsync();
+    private async Task ReturnToPinnedCameraAsync()
+    {
+        await Dashboard.ReturnFromNotificationIncidentAsync();
+        // The document base, not the origin root: below Home Assistant Ingress "/" would leave the panel.
+        Navigation.NavigateTo(Navigation.BaseUri, replace: true);
+    }
+    private void OnDashboardChanged() => InvokeAsync(StateHasChanged);
+    public async ValueTask DisposeAsync()
+    {
+        Dashboard.Changed -= OnDashboardChanged;
+        if (Dashboard.DeepLinkedIncidentId is not null)
+        {
+            await Dashboard.ReturnFromNotificationIncidentAsync();
+        }
+        try
+        {
+            await JS.InvokeVoidAsync("watchfloorConnectivity.stop");
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+        _connectivityReference?.Dispose();
+    }
+}

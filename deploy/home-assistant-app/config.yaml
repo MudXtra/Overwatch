@@ -1,0 +1,40 @@
+name: Camera Security Dashboard
+version: 1.0.0-stage7.2
+slug: camera_security_dashboard
+description: Security-first Watchfloor camera dashboard
+arch:
+  - amd64
+startup: application
+boot: auto
+init: false
+host_network: false
+homeassistant_api: true
+
+# Home Assistant Ingress is the only door. The Supervisor proxies the sidebar panel to ingress_port and writes the
+# options below into /data/options.json; nothing else is published, mapped or linked.
+ingress: true
+ingress_port: 8099
+panel_icon: "mdi:eye-circle"
+panel_title: "Overwatch"
+panel_admin: false
+
+options:
+  display_name: Overwatch
+  # Reserved: the server currently reads neither value below. Zero (the default) leaves it unset; a positive
+  # integer is validated and passed through for a future release.
+  audit_retention_days: 0
+  storage_floor_bytes: 0
+  allow_ring_commands: false
+  ring_sample_camera_02_stream_entity: ""
+  ring_sample_camera_04_stream_entity: ""
+  ring_sample_camera_06_stream_entity: ""
+  ring_sample_camera_08_stream_entity: ""
+schema:
+  display_name: list(Overwatch|Porch Patrol|Night Owl|Security)
+  audit_retention_days: int(0,3650)
+  storage_floor_bytes: int(0,)
+  allow_ring_commands: bool
+  ring_sample_camera_02_stream_entity: str?
+  ring_sample_camera_04_stream_entity: str?
+  ring_sample_camera_06_stream_entity: str?
+  ring_sample_camera_08_stream_entity: str?

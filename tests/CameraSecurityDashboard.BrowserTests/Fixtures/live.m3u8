@@ -1,0 +1,12 @@
+#EXTM3U
+#EXT-X-VERSION:7
+#EXT-X-TARGETDURATION:4
+#EXT-X-MEDIA-SEQUENCE:0
+#EXT-X-MAP:URI="/fixture-hls/init.mp4"
+#EXTINF:4.000000,
+/fixture-hls/segment0.m4s
+#EXTINF:4.000000,
+/fixture-hls/segment1.m4s
+#EXTINF:4.000000,
+/fixture-hls/segment2.m4s
+#EXT-X-ENDLIST

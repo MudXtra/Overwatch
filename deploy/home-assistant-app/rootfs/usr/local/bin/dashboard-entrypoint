@@ -1,0 +1,53 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+
+readonly options=/data/options.json
+
+fail() {
+    printf 'dashboard package configuration rejected: %s\n' "$1" >&2
+    exit 78
+}
+
+[[ -f "$options" && ! -L "$options" ]] || fail '/data/options.json must be a regular non-symlink file'
+/usr/local/bin/jq -e 'type == "object"' "$options" >/dev/null || fail 'options must be a JSON object'
+
+# Zero is the documented "server default" sentinel (the shipped config.yaml default): it validates here and is then
+# left unexported below, so the server's built-in behavior applies. The server currently reads neither variable —
+# they are reserved knobs — which makes "unexported" exactly the existing validated default.
+integer_option() {
+    /usr/local/bin/jq -er --arg name "$1" '.[$name] | select(type == "number" and floor == . and . >= 0)' "$options" \
+        || fail "$1 must be zero (server default) or a positive integer"
+}
+
+# The Supervisor schema already restricts display_name to these four names; options.json is the only input to the
+# server, so the exact list is enforced again here and anything else is refused before the server starts. The icon is
+# derived from the name by the server, never passed in.
+display_name="$(/usr/local/bin/jq -er '.display_name | select(IN("Overwatch", "Porch Patrol", "Night Owl", "Security"))' "$options")" \
+    || fail 'display_name must be one of Overwatch|Porch Patrol|Night Owl|Security'
+audit_retention_days="$(integer_option audit_retention_days)"
+storage_floor_bytes="$(integer_option storage_floor_bytes)"
+
+allow_ring_commands="$(/usr/local/bin/jq -er '(.allow_ring_commands // false) | if type == "boolean" then tostring else error("expected boolean") end' "$options")" || fail 'allow_ring_commands must be boolean'
+export Dashboard__HomeAssistant__AllowRingCommands="$allow_ring_commands"
+ring_mapping() {
+    local camera="$1" value
+    value="$(/usr/local/bin/jq -er --arg name "ring_${camera}_stream_entity" '.[$name] // "" | select(type == "string")' "$options")" || fail 'Ring source must be a camera entity ID'
+    [[ -z "$value" || "$value" =~ ^camera\.[a-z0-9_]+$ ]] || fail 'Ring source must be a camera entity ID, not a URL'
+    if [[ -n "$value" ]]; then export "Dashboard__HomeAssistant__RingStreamEntities__${camera}=$value"; fi
+}
+ring_mapping sample_camera_02
+ring_mapping sample_camera_04
+ring_mapping sample_camera_06
+ring_mapping sample_camera_08
+
+# Every option is valid; only now is /data touched.
+mkdir -p /data/snapshots
+
+export Dashboard__DisplayName="$display_name"
+export Dashboard__DataDirectory=/data
+if [[ "$audit_retention_days" != 0 ]]; then export Dashboard__AuditRetentionDays="$audit_retention_days"; fi
+if [[ "$storage_floor_bytes" != 0 ]]; then export Dashboard__StorageFloorBytes="$storage_floor_bytes"; fi
+export Kestrel__Endpoints__Ingress__Url=http://0.0.0.0:8099
+
+exec dotnet /opt/dashboard/CameraSecurityDashboard.Server.dll

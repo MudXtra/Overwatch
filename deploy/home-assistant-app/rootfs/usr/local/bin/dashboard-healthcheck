@@ -1,0 +1,15 @@
+#!/bin/bash
+set -euo pipefail
+
+[[ -s /data/dashboard.db ]]
+[[ -r /proc/1/cmdline ]]
+tr '\0' ' ' </proc/1/cmdline | grep -q 'CameraSecurityDashboard.Server.dll'
+
+# Ingress (8099) is the only listener, and GET /healthz is the one request the server answers for any peer, so the
+# in-container probe needs no Supervisor headers. Healthy means HTTP 200 with {"status":"healthy"}; a refused
+# connection, another status, another body, or no answer within two seconds is unhealthy.
+exec 3<>/dev/tcp/127.0.0.1/8099
+printf 'GET /healthz HTTP/1.0\r\nHost: 127.0.0.1:8099\r\n\r\n' >&3
+response="$(timeout 2 cat <&3)"
+[[ "$response" == HTTP/1.?\ 200\ * ]]
+/usr/local/bin/jq -e '.status == "healthy"' >/dev/null <<<"${response#*$'\r\n\r\n'}"

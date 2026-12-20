@@ -1,0 +1,19 @@
+configuration:
+  display_name:
+    name: Display name
+    description: Name and matching icon shown in the app header and the browser tab. The Home Assistant sidebar entry keeps its fixed label. Restart the app after changing it.
+  audit_retention_days:
+    name: Audit retention days
+  storage_floor_bytes:
+    name: Required free-storage floor in bytes
+  allow_ring_commands:
+    name: Permit owned Ring Live View commands
+    description: Keep off. Never authorizes sirens.
+  ring_sample_camera_02_stream_entity:
+    name: Sample Camera 02 Core HLS camera entity
+  ring_sample_camera_04_stream_entity:
+    name: Sample Camera 04 Core HLS camera entity
+  ring_sample_camera_06_stream_entity:
+    name: Sample Camera 06 Core HLS camera entity
+  ring_sample_camera_08_stream_entity:
+    name: Sample Camera 08 Core HLS camera entity

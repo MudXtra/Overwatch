@@ -1,0 +1,22 @@
+name: Changelog
+
+# Every release has a changelog entry.
+# Pushes and pull requests: the version in config.yaml must have an entry in CHANGELOG.md.
+# This snapshot does not publish GitHub releases.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  entry:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: The current version has a changelog entry
+        run: |
+          version="$(sed -n 's/^version: *//p' deploy/home-assistant-app/config.yaml | tr -d '"' | head -n1)"
+          deploy/home-assistant-app/scripts/changelog-entry.sh "$version" >/dev/null

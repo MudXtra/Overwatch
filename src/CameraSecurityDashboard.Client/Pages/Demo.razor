@@ -1,0 +1,76 @@
+@page "/demo"
+@inject DashboardClientState Dashboard
+@inject DemoSetupApi DemoApi
+
+<PageTitle>Demo · @Dashboard.Display.Name</PageTitle>
+@if (Dashboard.ConnectionState is ClientConnectionState.NotSignedIn)
+{
+    <NotSignedInState />
+}
+else
+{
+    <section class="demo-sandbox" data-demo-sandbox>
+        <div class="demo-banner" role="status">
+            <strong>Demo sandbox.</strong>
+            <span>Everything here is sample data that lives in this browser tab. Nothing is read from or saved to your Home Assistant or your real cameras.</span>
+            <a class="button secondary" href="settings" data-demo-sandbox-exit>Back to Settings</a>
+        </div>
+        <div class="demo-tabs" role="group" aria-label="Demo sections">
+            <button type="button" class="button @(_tab == "monitor" ? "" : "secondary")" @onclick='() => _tab = "monitor"' data-demo-tab="monitor">Monitor</button>
+            <button type="button" class="button @(_tab == "history" ? "" : "secondary")" @onclick='() => _tab = "history"' data-demo-tab="history">History</button>
+            <button type="button" class="button @(_tab == "cameras" ? "" : "secondary")" @onclick='() => _tab = "cameras"' data-demo-tab="cameras">Cameras</button>
+        </div>
+        @if (_tab == "monitor")
+        {
+            <div class="history-list" data-demo-monitor>
+                @foreach (var camera in SampleCameras)
+                {
+                    <article class="history-card">
+                        <div class="snapshot-frame"><span>Sample picture</span></div>
+                        <div>
+                            <h2>@camera.Name</h2>
+                            <p class="fine-print">Online · sample camera</p>
+                        </div>
+                    </article>
+                }
+            </div>
+            <p class="fine-print">Sample siren: Off. In the live app this is where you confirm and stop a siren. Here nothing sounds.</p>
+        }
+        else if (_tab == "history")
+        {
+            <p class="fine-print" role="status" data-demo-history-note>Sample incidents with invented times, showing how the archive will look.</p>
+            <HistoryView Incidents="@_incidents" Cameras="@SampleCameras" Page="0" HasNextPage="false" />
+        }
+        else if (_inventory is not null)
+        {
+            <CameraSetupPanel Api="@DemoApi" Mode="demo" />
+        }
+    </section>
+}
+
+@code {
+    private static readonly CameraDescriptor[] SampleCameras =
+    [
+        new("demo-entrance", "Demo Entrance", CameraProvider.Demo, false, true),
+        new("demo-camera-02", "Demo Camera 02", CameraProvider.Demo, false, true),
+        new("demo-garden", "Demo Garden", CameraProvider.Demo, false, true),
+        new("demo-camera-04", "Demo Camera 04", CameraProvider.Demo, false, true),
+    ];
+
+    private string _tab = "monitor";
+    private CameraInventoryState? _inventory;
+    private IReadOnlyList<IncidentSummary> _incidents = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Dashboard.Bootstrap is null)
+        {
+            await Dashboard.InitializeAsync();
+        }
+
+        // Pictures are not generated in the sandbox, so the sample incidents carry none.
+        _incidents = [.. DemoIncidents.Build(DateTimeOffset.UtcNow, SampleCameras).Select(incident => incident with { SnapshotId = null })];
+        DemoApi.EnsureSeeded(SampleCameras);
+        _inventory = await DemoApi.GetCameraInventoryAsync();
+    }
+}

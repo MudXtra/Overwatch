@@ -1,0 +1,304 @@
+﻿@page "/settings"
+@implements IDisposable
+@inject DashboardClientState Dashboard
+@inject IDashboardApi Api
+@inject DemoSetupApi DemoApi
+
+<PageTitle>Settings · @Dashboard.Display.Name</PageTitle>
+@if (Dashboard.ConnectionState is ClientConnectionState.NotSignedIn)
+{
+    <NotSignedInState />
+}
+else if (!_initialized || Dashboard.Bootstrap is null || _localDraft is null)
+{
+    <section class="page-state"><h1>Settings unavailable</h1><p>Connect to verify configuration revision, role, and system state.</p></section>
+}
+else
+{
+    @if (!Dashboard.Bootstrap.IsDemo)
+    {
+        <p class="fine-print" data-demo-sandbox-link>
+            New to Overwatch, or want to try something without touching your cameras?
+            <a href="demo">Open the demo</a>. It uses sample data in this browser only; your real setup is not read or changed.
+        </p>
+    }
+    <SettingsView Preferences="@_localDraft" Cameras="@Dashboard.Bootstrap.Cameras"
+                  Capabilities="@Dashboard.Bootstrap.Capabilities" GlobalConfiguration="@_globalDraft"
+                  GlobalRevision="@(_globalBaseline?.Revision)" GlobalStale="@_globalStale"
+                  PushInstallations="@_ownPush" OtherInstallations="@_otherPush"
+                  StatusMessage="@_status" OrderingAnnouncement="@_orderingAnnouncement"
+                  MoveCameraUp="@(id => MoveCamera(id, -1))" MoveCameraDown="@(id => MoveCamera(id, 1))"
+                  NotificationPreviewsChanged="ToggleNotificationPreviews"
+                  SaveLocal="SaveLocalAsync" CancelLocal="CancelLocal"
+                  ToggleGlobalCamera="ToggleGlobalCamera" ToggleGlobalSiren="ToggleGlobalSiren"
+                  SaveGlobal="SaveGlobalAsync" CancelGlobal="CancelGlobal"
+                  SaveGlobalStale="SaveGlobalAgainstLatestAsync" ReloadGlobal="ReloadGlobalAsync"
+                  TestPush="TestPushAsync" RevokePush="RevokePushAsync"
+                  InventoryModeActive="@(_inventory?.InventoryModeActive is true)"
+                  CameraManagement="@CameraManagementFragment" />
+}
+
+@code {
+    private bool _initialized;
+    private CameraInventoryState? _inventory;
+    private InstallationPreferences? _localDraft;
+    private GlobalConfiguration? _globalBaseline;
+    private GlobalConfiguration? _globalDraft;
+    private GlobalConfiguration? _globalDraftOrigin;
+    private bool _globalStale;
+    private IReadOnlyList<PushInstallation> _ownPush = [];
+    private IReadOnlyList<PushInstallation> _otherPush = [];
+    private string? _status;
+    private string? _orderingAnnouncement;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Dashboard.Changed += OnDashboardChanged;
+        if (Dashboard.Bootstrap is null)
+        {
+            await Dashboard.InitializeAsync();
+        }
+        _localDraft = Dashboard.Preferences with { CameraOrder = Dashboard.Preferences.CameraOrder.ToArray() };
+        await LoadServerSettingsAsync();
+        _initialized = true;
+    }
+
+    private async Task LoadServerSettingsAsync()
+    {
+        if (Dashboard.Bootstrap is null) return;
+        try
+        {
+            _ownPush = Dashboard.Bootstrap.Capabilities.ManageOwnPushSubscription
+                ? await Api.GetPushInstallationsAsync(false)
+                : [];
+            _otherPush = Dashboard.Bootstrap.Capabilities.ManageOtherInstallations
+                ? await Api.GetPushInstallationsAsync(true)
+                : [];
+            if (Dashboard.Bootstrap.Capabilities.ManageGlobalConfiguration)
+            {
+                _globalBaseline = await Api.GetConfigurationAsync();
+                _globalDraft = Copy(_globalBaseline);
+                _globalDraftOrigin = Copy(_globalBaseline);
+                _globalStale = false;
+                if (Dashboard.Bootstrap.IsDemo)
+                {
+                    // The demo's camera manager is a sandbox of sample data: nothing here reaches the server.
+                    DemoApi.EnsureSeeded(Dashboard.Bootstrap.Cameras);
+                    _inventory = await DemoApi.GetCameraInventoryAsync();
+                }
+                else
+                {
+                    try
+                    {
+                        _inventory = await Api.GetCameraInventoryAsync();
+                    }
+                    catch (Exception exception) when (exception is DashboardRequestRefusedException or NotSupportedException)
+                    {
+                        // A refused or unsupported inventory read leaves the legacy surface authoritative.
+                        _inventory = null;
+                    }
+                }
+            }
+        }
+        catch (HttpRequestException)
+        {
+            _status = "Settings data is unavailable while server truth cannot be verified.";
+        }
+    }
+
+    /// <summary>The camera inventory manager, rendered only where an administrator can actually use it.</summary>
+    private RenderFragment? CameraManagementFragment =>
+        Dashboard.Bootstrap is { } bootstrap && bootstrap.Capabilities.ManageGlobalConfiguration
+            ? RenderCameraManager(bootstrap.Mode)
+            : null;
+
+    private RenderFragment RenderCameraManager(string mode) =>
+        @<CameraSetupPanel Api="@(mode == "demo" ? DemoApi : Api)" Mode="@mode" InventoryChanged="OnInventoryChangedAsync" />;
+
+    private async Task OnInventoryChangedAsync(CameraInventoryState state)
+    {
+        _inventory = state;
+        // The inventory save or import advanced the shared durable revision. The baseline is re-read so the
+        // rendered global revision stays the server's; a clean draft follows it, while unsaved Global edits
+        // (a siren toggle, a legacy checkbox) are kept and marked stale — never silently replaced or rebased.
+        try
+        {
+            _globalBaseline = await Api.GetConfigurationAsync();
+            if (!GlobalDirty)
+            {
+                _globalDraft = Copy(_globalBaseline);
+                _globalDraftOrigin = Copy(_globalBaseline);
+                _globalStale = false;
+            }
+            else
+            {
+                _globalStale = _globalBaseline.Revision != (_globalDraft?.Revision ?? 0);
+            }
+        }
+        catch (HttpRequestException)
+        {
+            _status = "Camera inventory saved; the global configuration could not be re-read.";
+        }
+    }
+
+    /// <summary>Whether the Global draft differs from the baseline it was copied from (content, not revision).</summary>
+    private bool GlobalDirty => _globalDraft is not null && _globalDraftOrigin is not null &&
+        (!_globalDraft.EnabledCameras.SequenceEqual(_globalDraftOrigin.EnabledCameras, StringComparer.Ordinal) ||
+         !_globalDraft.EnabledSirens.SequenceEqual(_globalDraftOrigin.EnabledSirens, StringComparer.Ordinal));
+
+    private void MoveCamera(string id, int delta)
+    {
+        if (_localDraft is null) return;
+        var order = _localDraft.CameraOrder.ToList();
+        var current = order.IndexOf(id);
+        var target = current + delta;
+        if (current < 0 || target < 0 || target >= order.Count) return;
+        (order[current], order[target]) = (order[target], order[current]);
+        _localDraft = _localDraft.WithCameraOrder(order);
+        var camera = Dashboard.Bootstrap!.Cameras.Single(item => item.Id == id);
+        _orderingAnnouncement = $"{camera.Name} moved to position {target + 1} of {order.Count}.";
+    }
+
+    private void ToggleNotificationPreviews(bool enabled) =>
+        _localDraft = _localDraft! with { NotificationPreviewsEnabled = enabled };
+
+    private async Task SaveLocalAsync()
+    {
+        await Dashboard.SavePreferencesAsync(_localDraft!);
+        _status = "This App preferences saved locally.";
+    }
+
+    private void CancelLocal()
+    {
+        _localDraft = Dashboard.Preferences with { CameraOrder = Dashboard.Preferences.CameraOrder.ToArray() };
+        _status = "This App changes cancelled.";
+    }
+
+    private void ToggleGlobalCamera(string id) => _globalDraft = Toggle(_globalDraft!, id, cameras: true);
+    private void ToggleGlobalSiren(string id) => _globalDraft = Toggle(_globalDraft!, id, cameras: false);
+
+    private async Task SaveGlobalAsync()
+    {
+        try
+        {
+            _globalBaseline = await Api.UpdateConfigurationAsync(_globalDraft!);
+            _globalDraft = Copy(_globalBaseline);
+            _globalDraftOrigin = Copy(_globalBaseline);
+            _globalStale = false;
+            _status = "Global configuration saved.";
+        }
+        catch (DashboardRequestRefusedException) when (Dashboard.Bootstrap?.IsDemo is true)
+        {
+            _status = "Demo mode: sirens and settings are samples, so nothing is saved.";
+        }
+        catch (CameraEnablementManagedByInventoryException)
+        {
+            // Not a revision race: camera enablement is owned by the camera inventory. The edits are kept.
+            _status = "Camera enablement is managed by the camera inventory; the camera list in this save was refused. Your unsaved edits are kept.";
+            try
+            {
+                _globalBaseline = await Api.GetConfigurationAsync();
+            }
+            catch (HttpRequestException)
+            {
+            }
+
+            _globalStale = true;
+        }
+        catch (ConfigurationRevisionConflictException)
+        {
+            // The dirty draft is retained and marked stale; the newer revision is re-read for honest display
+            // and the admin chooses explicitly between saving against it and discarding. Nothing is replaced.
+            _status = "Revision conflict: newer global configuration exists. Your unsaved edits are kept.";
+            try
+            {
+                _globalBaseline = await Api.GetConfigurationAsync();
+            }
+            catch (HttpRequestException)
+            {
+            }
+
+            _globalStale = true;
+        }
+    }
+
+    private void CancelGlobal()
+    {
+        _globalDraft = _globalBaseline is null ? null : Copy(_globalBaseline);
+        _globalDraftOrigin = _globalBaseline is null ? null : Copy(_globalBaseline);
+        _globalStale = false;
+        _status = "Global changes cancelled.";
+    }
+
+    /// <summary>Explicit choice on a stale draft: discard the retained edits and adopt the newer configuration.</summary>
+    private async Task ReloadGlobalAsync()
+    {
+        try
+        {
+            _globalBaseline = await Api.GetConfigurationAsync();
+        }
+        catch (HttpRequestException)
+        {
+            _status = "Reload failed; the server could not be reached. Your unsaved edits are kept.";
+            return;
+        }
+
+        _globalDraft = Copy(_globalBaseline);
+        _globalDraftOrigin = Copy(_globalBaseline);
+        _globalStale = false;
+        _status = "Reloaded the newer global configuration; your edits were discarded.";
+    }
+
+    /// <summary>
+    /// Explicit choice on a stale draft: save the retained edits against the newer revision. The checkboxes
+    /// show exactly what will be written; this is the admin's reviewed save, never an automatic rebase.
+    /// </summary>
+    private async Task SaveGlobalAgainstLatestAsync()
+    {
+        if (_globalDraft is null || _globalBaseline is null)
+        {
+            return;
+        }
+
+        // In inventory mode the inventory owns camera enablement and this form hides the camera checkboxes, so
+        // the retained draft's camera list is only the stale load-time copy. The candidate takes the latest
+        // effective cameras; the sirens stay exactly what the admin saw and chose. Legacy mode is unchanged.
+        _globalDraft = _inventory?.InventoryModeActive is true
+            ? _globalDraft with { Revision = _globalBaseline.Revision, EnabledCameras = _globalBaseline.EnabledCameras.ToArray() }
+            : _globalDraft with { Revision = _globalBaseline.Revision };
+        _globalStale = false;
+        await SaveGlobalAsync();
+    }
+
+    private async Task TestPushAsync(Guid id)
+    {
+        var result = await Api.TestPushAsync(id);
+        _status = $"Push test result: {result.Result}.";
+        _ownPush = await Api.GetPushInstallationsAsync(false);
+    }
+
+    private async Task RevokePushAsync(Guid id)
+    {
+        await Api.RevokePushAsync(id);
+        _ownPush = await Api.GetPushInstallationsAsync(false);
+        _status = "This App push subscription revoked.";
+    }
+
+    private static GlobalConfiguration Copy(GlobalConfiguration configuration) => configuration with
+    {
+        EnabledCameras = configuration.EnabledCameras.ToArray(),
+        EnabledSirens = configuration.EnabledSirens.ToArray(),
+    };
+
+    private static GlobalConfiguration Toggle(GlobalConfiguration configuration, string id, bool cameras)
+    {
+        var values = (cameras ? configuration.EnabledCameras : configuration.EnabledSirens).ToList();
+        if (!values.Remove(id)) values.Add(id);
+        return cameras
+            ? configuration with { EnabledCameras = values }
+            : configuration with { EnabledSirens = values };
+    }
+
+    private void OnDashboardChanged() => InvokeAsync(StateHasChanged);
+    public void Dispose() => Dashboard.Changed -= OnDashboardChanged;
+}

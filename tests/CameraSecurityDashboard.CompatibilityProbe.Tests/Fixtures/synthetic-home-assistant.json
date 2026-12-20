@@ -1,0 +1,32 @@
+{
+  "collectedAtUtc": "2026-08-16T08:00:00Z",
+  "homeAssistantVersion": "2026.8.1",
+  "integrations": [
+    { "provider": "Reolink", "domain": "reolink", "version": "Home Assistant Core 2026.8.1", "available": true },
+    { "provider": "Ring-MQTT", "domain": "mqtt", "version": "fixture-5.8.0", "available": true },
+    { "provider": "go2rtc", "domain": "go2rtc", "version": "Home Assistant Core 2026.8.1", "available": true }
+  ],
+  "cameras": [
+    { "id": "sample-camera-01", "name": "Sample Camera 01", "provider": "Reolink", "availability": "camera.sample_camera_01_fluent (available)", "events": "binary_sensor.sample_camera_01_person; binary_sensor.sample_camera_01_vehicle; binary_sensor.sample_camera_01_motion", "snapshot": "camera.sample_camera_01_snapshots", "stream": "camera.sample_camera_01_fluent", "siren": "not exposed", "boundedDurationWatchdog": "not proven; disabled" },
+    { "id": "sample-camera-02", "name": "Sample Camera 02", "provider": "Ring-MQTT", "availability": "camera.sample_camera_02_snapshot (available)", "events": "binary_sensor.sample_camera_02_doorbell; binary_sensor.sample_camera_02_motion", "snapshot": "camera.sample_camera_02_snapshot", "stream": "switch.sample_camera_02_live_stream", "siren": "not exposed", "boundedDurationWatchdog": "not applicable; disabled" },
+    { "id": "sample-camera-03", "name": "Sample Camera 03", "provider": "Reolink", "availability": "camera.sample_camera_03_fluent (available)", "events": "binary_sensor.sample_camera_03_person; binary_sensor.sample_camera_03_vehicle; binary_sensor.sample_camera_03_motion", "snapshot": "camera.sample_camera_03_snapshots", "stream": "camera.sample_camera_03_fluent", "siren": "not exposed", "boundedDurationWatchdog": "not proven; disabled" },
+    { "id": "sample-camera-04", "name": "Sample Camera 04", "provider": "Ring-MQTT", "availability": "camera.sample_camera_04_snapshot (available)", "events": "binary_sensor.sample_camera_04_motion", "snapshot": "camera.sample_camera_04_snapshot", "stream": "switch.sample_camera_04_live_stream", "siren": "switch.sample_camera_04_siren (disabled)", "boundedDurationWatchdog": "service duration field present; physical watchdog not proven; disabled" },
+    { "id": "sample-camera-05", "name": "Sample Camera 05", "provider": "Reolink", "availability": "camera.sample_camera_05_camera (available)", "events": "not exposed", "snapshot": "camera.sample_camera_05_camera", "stream": "camera.sample_camera_05_camera", "siren": "not exposed", "boundedDurationWatchdog": "not proven; disabled" },
+    { "id": "sample-camera-06", "name": "Sample Camera 06", "provider": "Ring-MQTT", "availability": "camera.sample_camera_06_snapshot (available)", "events": "binary_sensor.sample_camera_06_doorbell; binary_sensor.sample_camera_06_motion", "snapshot": "camera.sample_camera_06_snapshot", "stream": "switch.sample_camera_06_live_stream", "siren": "not exposed", "boundedDurationWatchdog": "not applicable; disabled" },
+    { "id": "sample-camera-07", "name": "Sample Camera 07", "provider": "Reolink", "availability": "camera.sample_camera_07_fluent (unavailable)", "events": "binary_sensor.sample_camera_07_person; binary_sensor.sample_camera_07_vehicle; binary_sensor.sample_camera_07_motion", "snapshot": "camera.sample_camera_07_snapshots", "stream": "camera.sample_camera_07_fluent", "siren": "not exposed", "boundedDurationWatchdog": "not proven; disabled" },
+    { "id": "sample-camera-08", "name": "Sample Camera 08", "provider": "Ring-MQTT", "availability": "camera.sample_camera_08_snapshot (available)", "events": "binary_sensor.sample_camera_08_motion", "snapshot": "camera.sample_camera_08_snapshot", "stream": "switch.sample_camera_08_live_stream", "siren": "switch.sample_camera_08_siren (disabled)", "boundedDurationWatchdog": "service duration field present; physical watchdog not proven; disabled" }
+  ],
+  "authentication": {
+    "mechanism": "Home Assistant OAuth authorization-code flow with probe-created refresh token and authenticated Home Assistant WebSocket",
+    "administratorClaimPropagated": true,
+    "authenticatedWebSocketClosed": true,
+    "revocationRejectedToken": true
+  },
+  "sensitiveFixtureValues": {
+    "access_token": "fixture-access-token-must-not-leak",
+    "refresh_token": "fixture-refresh-token-must-not-leak",
+    "cookie": "fixture-cookie-must-not-leak",
+    "authorization_code": "fixture-auth-code-must-not-leak",
+    "private_url": "https://private-ha.example.invalid:8123"
+  }
+}

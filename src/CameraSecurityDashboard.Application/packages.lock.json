@@ -1,0 +1,13 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net11.0": {
+      "camerasecuritydashboard.contracts": {
+        "type": "Project"
+      },
+      "camerasecuritydashboard.domain": {
+        "type": "Project"
+      }
+    }
+  }
+}

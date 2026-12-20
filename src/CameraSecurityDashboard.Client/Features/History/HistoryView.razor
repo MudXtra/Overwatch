@@ -1,0 +1,114 @@
+@using CameraSecurityDashboard.Client.Services
+
+<section class="history-view" aria-labelledby="history-title">
+    <header class="section-heading">
+        <div>
+            <p class="eyebrow">Incident archive</p>
+            <h1 id="history-title">History</h1>
+            <p>Past 7 days · newest first</p>
+        </div>
+    </header>
+
+    <form class="filter-bar" aria-label="History filters" @onsubmit:preventDefault>
+        <label>Camera
+            <select data-history-filter data-history-camera value="@CameraFilter" @onchange="CameraChanged">
+                <option value="">All cameras</option>
+                @foreach (var camera in Cameras)
+                {
+                    <option value="@camera.Id">@camera.Name</option>
+                }
+            </select>
+        </label>
+        <label>Activity
+            <select data-history-filter data-history-activity value="@ActivityFilter" @onchange="ActivityChanged">
+                <option value="">All activity</option><option value="Doorbell">Doorbell</option><option value="Person">Person</option><option value="Vehicle">Vehicle</option><option value="GenericMotion">Motion</option>
+            </select>
+        </label>
+        <label>Date / time
+            <input data-history-filter data-history-date type="datetime-local" value="@SinceFilter" @onchange="SinceChanged" />
+        </label>
+        <button type="submit" class="button secondary" data-history-apply @onclick="ApplyFilterAsync">Apply filters</button>
+    </form>
+
+    @if (Incidents.Count == 0)
+    {
+        <div class="empty-state"><h2>No matching incidents</h2><p>Change filters or return to Monitor.</p></div>
+    }
+    else
+    {
+        <div class="history-list">
+            @foreach (var incident in Incidents)
+            {
+                <article class="history-card" data-history-incident>
+                    <div class="snapshot-frame">
+                        @if (incident.SnapshotId is not null && !_failedSnapshots.Contains(incident.SnapshotId))
+                        {
+                            <img data-incident-snapshot src="@SnapshotPath(incident)" alt="Incident snapshot" loading="lazy"
+                                 @onerror="() => MarkSnapshotUnavailable(incident.SnapshotId)" />
+                        }
+                        else
+                        {
+                            <span data-snapshot-unavailable>No snapshot available</span>
+                        }
+                    </div>
+                    <div>
+                        <p class="incident-priority">@incident.HighestPriority</p>
+                        <h2>@string.Join(" · ", incident.CameraIds)</h2>
+                        <p>@incident.EventCount ordered events · @IncidentState(incident)</p>
+                        <time datetime="@incident.StartedAt.ToString("O")">@incident.StartedAt.ToLocalTime().ToString("MMM d, h:mm:ss tt")</time>
+                        <a class="text-link" href="history/@incident.Id">Open safe incident detail</a>
+                        @if (incident.Events is { Count: > 0 })
+                        {
+                            <details>
+                                <summary>Ordered event detail</summary>
+                                <ol>
+                                    @foreach (var entry in incident.Events.OrderBy(item => item.OccurredAt))
+                                    {
+                                        <li><time datetime="@entry.OccurredAt.ToString("O")">@entry.OccurredAt.ToLocalTime().ToString("T")</time> · @entry.CameraId · @entry.Activity</li>
+                                    }
+                                </ol>
+                            </details>
+                        }
+                    </div>
+                </article>
+            }
+        </div>
+    }
+
+    <nav class="pagination" aria-label="History pages">
+        <button type="button" class="button secondary" data-history-previous disabled="@(Page == 0)" @onclick="PreviousPage">Previous</button>
+        <span>Page @(Page + 1)</span>
+        <button type="button" class="button secondary" data-history-next disabled="@(!HasNextPage)" @onclick="NextPage">Next</button>
+    </nav>
+</section>
+
+@code {
+    [Parameter] public IReadOnlyList<IncidentSummary> Incidents { get; set; } = [];
+    [Parameter] public int Page { get; set; }
+    [Parameter] public bool HasNextPage { get; set; }
+    [Parameter] public EventCallback PreviousPage { get; set; }
+    [Parameter] public EventCallback NextPage { get; set; }
+    [Parameter] public IReadOnlyList<CameraDescriptor> Cameras { get; set; } = CameraCatalog.Default;
+    [Parameter] public EventCallback<HistoryFilter> ApplyFilters { get; set; }
+
+    private readonly HashSet<string> _failedSnapshots = new(StringComparer.Ordinal);
+    private string? CameraFilter { get; set; }
+    private string? ActivityFilter { get; set; }
+    private string? SinceFilter { get; set; }
+
+    // Relative to the document base (never the origin root) so it resolves below the Ingress prefix too.
+    private static string SnapshotPath(IncidentSummary incident) =>
+        incident.SnapshotId!.StartsWith(DemoIncidents.SnapshotPrefix, StringComparison.Ordinal)
+            ? $"api/v1/cameras/{Uri.EscapeDataString(incident.SnapshotId[DemoIncidents.SnapshotPrefix.Length..])}/snapshot?width=320"
+            : $"api/v1/incidents/{incident.Id:D}/snapshots/{Uri.EscapeDataString(incident.SnapshotId)}";
+    private static string IncidentState(IncidentSummary incident) => incident.EndedAt is null ? "Active" : "Closed";
+    private void MarkSnapshotUnavailable(string opaqueId) => _failedSnapshots.Add(opaqueId);
+    private void CameraChanged(ChangeEventArgs args) => CameraFilter = EmptyToNull(args.Value?.ToString());
+    private void ActivityChanged(ChangeEventArgs args) => ActivityFilter = EmptyToNull(args.Value?.ToString());
+    private void SinceChanged(ChangeEventArgs args) => SinceFilter = EmptyToNull(args.Value?.ToString());
+    private Task ApplyFilterAsync() => ApplyFilters.InvokeAsync(new(
+        CameraFilter,
+        ActivityFilter,
+        DateTimeOffset.TryParse(SinceFilter, out var since) ? since : null));
+    private static string? EmptyToNull(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
+}

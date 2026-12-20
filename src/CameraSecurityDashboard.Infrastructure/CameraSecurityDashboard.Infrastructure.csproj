@@ -1,0 +1,16 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+    <ProjectReference Include="..\CameraSecurityDashboard.Application\CameraSecurityDashboard.Application.csproj" />
+    <ProjectReference Include="..\CameraSecurityDashboard.Contracts\CameraSecurityDashboard.Contracts.csproj" />
+    <ProjectReference Include="..\CameraSecurityDashboard.Domain\CameraSecurityDashboard.Domain.csproj" />
+  </ItemGroup>
+
+</Project>

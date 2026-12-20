@@ -1,0 +1,3 @@
+**
+!artifacts/stage4-image/server/**
+!deploy/home-assistant-app/rootfs/**

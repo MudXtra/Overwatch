@@ -1,0 +1,102 @@
+﻿@page "/history"
+@using System.Net
+@inject IDashboardApi Api
+@inject DashboardClientState Dashboard
+
+<PageTitle>History · @Dashboard.Display.Name</PageTitle>
+@if (_notSignedIn)
+{
+    <NotSignedInState />
+}
+else
+{
+    @if (IsDemo)
+    {
+        <p class="fine-print" role="status" data-demo-history-note>
+            Demo mode: these are sample incidents with invented times, showing how the archive will look. Nothing here is real.
+        </p>
+    }
+    <HistoryView Incidents="@_incidents" Page="@_page" HasNextPage="@_hasNext"
+                 PreviousPage="PreviousPageAsync" NextPage="NextPageAsync" ApplyFilters="ApplyFiltersAsync" />
+    @if (_error is not null)
+    {
+        <div class="connection-banner" role="alert">@_error <button class="button secondary" @onclick="LoadAsync">Retry</button></div>
+    }
+}
+
+@code {
+    private const int PageSize = 20;
+    private IReadOnlyList<IncidentSummary> _incidents = [];
+    private int _page;
+    private bool _hasNext;
+    private string? _error;
+    private bool _notSignedIn;
+    private HistoryFilter _filter = new(null, null, null);
+
+    private bool IsDemo => Dashboard.Bootstrap?.IsDemo is true;
+
+    // Sample incidents are built in the browser from the sample cameras; the server archive is never read in demo.
+    private IReadOnlyList<IncidentSummary> DemoPage() =>
+        [.. DemoIncidents.Build(DateTimeOffset.UtcNow, Dashboard.Bootstrap!.Cameras)
+            .Where(incident => _filter.CameraId is null || incident.CameraIds.Contains(_filter.CameraId))
+            .Where(incident => _filter.Activity is null || incident.HighestPriority.Equals(_filter.Activity, StringComparison.OrdinalIgnoreCase))
+            .Skip(_page * PageSize).Take(PageSize)];
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Dashboard.Bootstrap is null)
+        {
+            await Dashboard.InitializeAsync();
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _error = null;
+            _notSignedIn = false;
+            var incidents = IsDemo
+                ? DemoPage()
+                : await Api.GetIncidentsAsync(_page, PageSize, _filter.CameraId, _filter.Activity);
+            _incidents = _filter.Since is null
+                ? incidents
+                : incidents.Where(incident => incident.StartedAt >= _filter.Since).ToArray();
+            _hasNext = _incidents.Count == PageSize;
+        }
+        catch (HttpRequestException exception) when (exception.StatusCode is HttpStatusCode.Unauthorized)
+        {
+            // Not opened from the Home Assistant sidebar; there is no login to redirect to.
+            _notSignedIn = true;
+            _incidents = [];
+        }
+        catch (HttpRequestException)
+        {
+            _error = "History is unavailable while the backend cannot be verified.";
+            _incidents = [];
+        }
+    }
+
+    private async Task ApplyFiltersAsync(HistoryFilter filter)
+    {
+        _filter = filter;
+        _page = 0;
+        await LoadAsync();
+    }
+
+    private async Task PreviousPageAsync()
+    {
+        if (_page == 0) return;
+        _page--;
+        await LoadAsync();
+    }
+
+    private async Task NextPageAsync()
+    {
+        if (!_hasNext) return;
+        _page++;
+        await LoadAsync();
+    }
+}

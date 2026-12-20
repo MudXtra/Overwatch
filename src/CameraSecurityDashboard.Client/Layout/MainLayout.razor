@@ -1,0 +1,59 @@
+﻿@inherits LayoutComponentBase
+@implements IDisposable
+@inject DashboardClientState Dashboard
+
+<div class="watchfloor-shell">
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+    <header class="system-bar">
+        <DisplayBrand Display="@Dashboard.Display" />
+        <div class="system-meta"><span class="status-dot" aria-hidden="true"></span><span>Same-origin protected session</span></div>
+    </header>
+    <NavMenu />
+    <main id="main-content" tabindex="-1">
+    @if (Dashboard.Bootstrap?.IsDemo is true)
+    {
+        <div class="demo-banner" role="status" data-demo-banner>
+            <strong>Demo mode.</strong>
+            <span>Everything here is sample data so you can learn the app. Nothing is connected to Home Assistant until you choose to connect yours.</span>
+            @if (Dashboard.Bootstrap.IsAdministrator)
+            {
+                @if (_confirmingLeaveDemo)
+                {
+                    <button type="button" class="button" @onclick="LeaveDemoAsync" disabled="@_leavingDemo" data-demo-exit-confirm>Confirm: connect my Home Assistant</button>
+                    <button type="button" class="button secondary" @onclick="() => _confirmingLeaveDemo = false" disabled="@_leavingDemo">Keep exploring the demo</button>
+                }
+                else
+                {
+                    <button type="button" class="button secondary" @onclick="() => _confirmingLeaveDemo = true" data-demo-exit>Connect my Home Assistant</button>
+                }
+            }
+        </div>
+    }
+    @Body
+    </main>
+</div>
+
+@code {
+    private bool _confirmingLeaveDemo;
+    private bool _leavingDemo;
+
+    protected override void OnInitialized() => Dashboard.Changed += OnDashboardChanged;
+
+    private void OnDashboardChanged() => InvokeAsync(StateHasChanged);
+
+    private async Task LeaveDemoAsync()
+    {
+        _leavingDemo = true;
+        try
+        {
+            await Dashboard.ExitDemoAsync();
+        }
+        finally
+        {
+            _leavingDemo = false;
+            _confirmingLeaveDemo = false;
+        }
+    }
+
+    public void Dispose() => Dashboard.Changed -= OnDashboardChanged;
+}

@@ -1,0 +1,16 @@
+[
+  {
+    "domain": "camera",
+    "services": {
+      "snapshot": { "fields": { "filename": {} } },
+      "play_stream": { "fields": { "format": {}, "media_player": {} } }
+    }
+  },
+  {
+    "domain": "siren",
+    "services": {
+      "turn_on": { "fields": { "duration": {}, "tone": {}, "volume_level": {} } },
+      "turn_off": { "fields": {} }
+    }
+  }
+]

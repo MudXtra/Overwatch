@@ -1,0 +1,224 @@
+@using CameraSecurityDashboard.Client.Services
+@using CameraSecurityDashboard.Client.State
+
+<section class="settings-view" aria-labelledby="settings-title">
+    <header class="section-heading">
+        <div><p class="eyebrow">Configuration</p><h1 id="settings-title">Settings</h1></div>
+        <span class="telemetry">GLOBAL REV @ConfigurationRevision</span>
+    </header>
+
+    @if (!string.IsNullOrWhiteSpace(StatusMessage))
+    {
+        <div class="connection-banner" role="status" data-settings-status>@StatusMessage</div>
+    }
+
+    <div class="scope-grid">
+        <section class="settings-scope local-scope" aria-labelledby="local-title">
+            <span class="scope-badge local">This App</span>
+            <h2 id="local-title">Installation preferences</h2>
+            <p>Changes here affect only <strong>@Preferences.InstallationName</strong> on this browser.</p>
+
+            <fieldset>
+                <legend>Arrange cameras</legend>
+                <p>Use Move Up or Move Down for keyboard and screen-reader ordering. Normal camera taps never drag.</p>
+                <ol class="arrange-list">
+                    @for (var index = 0; index < OrderedCameras.Count; index++)
+                    {
+                        var camera = OrderedCameras[index];
+                        <li class="@(camera.Enabled ? null : "is-disabled")">
+                            <span>
+                                <strong>@camera.Name</strong>
+                                <small>Position @(index + 1) of @OrderedCameras.Count · @(camera.Enabled ? "Enabled" : "Disabled globally — local position preserved")</small>
+                            </span>
+                            <span class="action-row">
+                                <button type="button" data-camera-move-up aria-label="Move @camera.Name up"
+                                        disabled="@(index == 0)" @onclick="() => MoveCameraUp.InvokeAsync(camera.Id)">Move Up</button>
+                                <button type="button" data-camera-move-down aria-label="Move @camera.Name down"
+                                        disabled="@(index == OrderedCameras.Count - 1)" @onclick="() => MoveCameraDown.InvokeAsync(camera.Id)">Move Down</button>
+                            </span>
+                        </li>
+                    }
+                </ol>
+                <p class="visually-hidden" aria-live="polite">@OrderingAnnouncement</p>
+            </fieldset>
+
+            <fieldset>
+                <legend>Display and notifications</legend>
+                <label><input type="checkbox" checked="@Preferences.NotificationPreviewsEnabled"
+                              @onchange="ToggleNotificationPreviews" /> Show snapshots in notification previews</label>
+                <p class="fine-print">Browser push enrollment is unavailable until a real push source is configured. No delivery is fabricated.</p>
+            </fieldset>
+
+            <section aria-labelledby="push-title">
+                <h3 id="push-title">This App push status</h3>
+                @if (PushInstallations.Count == 0)
+                {
+                    <p data-push-unavailable>No subscription is registered for this Home Assistant user.</p>
+                }
+                else
+                {
+                    <ul class="push-list">
+                        @foreach (var installation in PushInstallations)
+                        {
+                            <li data-push-installation>
+                                <strong>@installation.InstallationName</strong>
+                                <span>@PushStatus(installation)</span>
+                                <div class="action-row">
+                                    <button type="button" class="button secondary" data-push-test
+                                            @onclick="() => TestPush.InvokeAsync(installation.Id)">Test delivery</button>
+                                    <button type="button" class="button secondary" data-push-revoke
+                                            @onclick="() => RevokePush.InvokeAsync(installation.Id)">Revoke</button>
+                                </div>
+                            </li>
+                        }
+                    </ul>
+                }
+            </section>
+
+            <div class="action-row">
+                <button class="button primary" type="button" data-local-save @onclick="SaveLocal">Save This App</button>
+                <button class="button secondary" type="button" data-local-cancel @onclick="CancelLocal">Cancel</button>
+            </div>
+        </section>
+
+        <section class="settings-scope global-scope" aria-labelledby="global-title">
+            <span class="scope-badge global">Global</span>
+            <h2 id="global-title">Shared system configuration</h2>
+            <p>@(Capabilities.ManageGlobalConfiguration
+                ? "Administrator controls shared by every installation."
+                : "Read-only effective camera state. Home Assistant administrator role is required to change global values.")</p>
+
+            @if (GlobalConfiguration is null)
+            {
+                <p data-global-unavailable>Global configuration details are unavailable for this role or connection.</p>
+            }
+            else
+            {
+                @if (GlobalStale)
+                {
+                    <div class="connection-banner" role="alert" data-global-stale>
+                        The global configuration changed on the server (now revision @ConfigurationRevision). Your
+                        unsaved edits are kept below and are not saved yet. Review them, then choose:
+                        <span class="action-row">
+                            <button type="button" class="button secondary" data-global-stale-save
+                                    @onclick="() => SaveGlobalStale.InvokeAsync()">Save my edits against revision @ConfigurationRevision</button>
+                            <button type="button" class="button secondary" data-global-stale-reload
+                                    @onclick="() => ReloadGlobal.InvokeAsync()">Discard edits and reload</button>
+                        </span>
+                    </div>
+                }
+                <fieldset disabled="@(!Capabilities.ManageGlobalConfiguration)">
+                    <legend>Cameras</legend>
+                    @if (InventoryModeActive)
+                    {
+                        <p class="fine-print" data-inventory-note>
+                            Camera enablement is managed in the camera editor below: the saved inventory owns which
+                            cameras are monitored, so these legacy checkboxes no longer apply.
+                        </p>
+                    }
+                    else
+                    {
+                        @foreach (var camera in Cameras)
+                        {
+                            <label><input type="checkbox" checked="@GlobalConfiguration.EnabledCameras.Contains(camera.Id, StringComparer.Ordinal)"
+                                          @onchange="() => ToggleGlobalCamera.InvokeAsync(camera.Id)" /> @camera.Name enabled</label>
+                        }
+                    }
+                </fieldset>
+                <fieldset disabled="@(!Capabilities.ManageGlobalConfiguration)">
+                    <legend>Sirens</legend>
+                    @foreach (var siren in Sirens)
+                    {
+                        <label><input type="checkbox" checked="@GlobalConfiguration.EnabledSirens.Contains(siren.Id, StringComparer.Ordinal)"
+                                      @onchange="() => ToggleGlobalSiren.InvokeAsync(siren.Id)" /> @siren.Name enabled</label>
+                    }
+                </fieldset>
+            }
+
+            <div class="action-row">
+                <button type="button" class="button primary" data-global-save
+                        disabled="@(!Capabilities.ManageGlobalConfiguration || GlobalConfiguration is null)" @onclick="SaveGlobal">Save Global</button>
+                <button type="button" class="button secondary" data-global-cancel
+                        disabled="@(!Capabilities.ManageGlobalConfiguration || GlobalConfiguration is null)" @onclick="CancelGlobal">Cancel</button>
+            </div>
+
+            @if (Capabilities.ManageOtherInstallations && OtherInstallations.Count > 0)
+            {
+                <h3>Other app installations</h3>
+                <ul class="push-list" data-admin-installations>
+                    @foreach (var installation in OtherInstallations)
+                    {
+                        <li><strong>@installation.InstallationName</strong><span>@PushStatus(installation)</span></li>
+                    }
+                </ul>
+            }
+
+            <div class="admin-links">
+                <button type="button" class="button secondary" data-diagnostics-access
+                        disabled="@(!Capabilities.ViewSensitiveDiagnostics)">Sensitive diagnostics</button>
+                <button type="button" class="button secondary" data-audit-access
+                        disabled="@(!Capabilities.ViewFullAudit)">Open audit log</button>
+            </div>
+            <p class="fine-print">Stale revisions are rejected before reload; newer global configuration is never silently overwritten.</p>
+            @CameraManagement
+        </section>
+    </div>
+</section>
+
+@code {
+    private static readonly (string Id, string Name)[] Sirens =
+    [
+        ("sample-camera-04", "Sample Camera 04 Siren"),
+        ("sample-camera-08", "Sample Camera 08 Siren"),
+    ];
+
+    [Parameter, EditorRequired] public InstallationPreferences Preferences { get; set; } = default!;
+    [Parameter] public IReadOnlyList<CameraDescriptor> Cameras { get; set; } = [];
+    [Parameter] public DashboardCapabilities Capabilities { get; set; } = new(true, true, true, true, false, false, false, false);
+    [Parameter] public GlobalConfiguration? GlobalConfiguration { get; set; }
+    [Parameter] public IReadOnlyList<PushInstallation> PushInstallations { get; set; } = [];
+    [Parameter] public IReadOnlyList<PushInstallation> OtherInstallations { get; set; } = [];
+    [Parameter] public string? StatusMessage { get; set; }
+    [Parameter] public string? OrderingAnnouncement { get; set; }
+    [Parameter] public EventCallback<string> MoveCameraUp { get; set; }
+    [Parameter] public EventCallback<string> MoveCameraDown { get; set; }
+    [Parameter] public EventCallback<bool> NotificationPreviewsChanged { get; set; }
+    [Parameter] public EventCallback SaveLocal { get; set; }
+    [Parameter] public EventCallback CancelLocal { get; set; }
+    [Parameter] public EventCallback<string> ToggleGlobalCamera { get; set; }
+    [Parameter] public EventCallback<string> ToggleGlobalSiren { get; set; }
+    [Parameter] public EventCallback SaveGlobal { get; set; }
+    [Parameter] public EventCallback CancelGlobal { get; set; }
+
+    /// <summary>Explicit stale-draft resolution: save the retained edits against the newer revision.</summary>
+    [Parameter] public EventCallback SaveGlobalStale { get; set; }
+
+    /// <summary>Explicit stale-draft resolution: discard the retained edits and reload the server state.</summary>
+    [Parameter] public EventCallback ReloadGlobal { get; set; }
+
+    /// <summary>The server's current global revision (owned loaded state), rendered even while a stale draft is kept.</summary>
+    [Parameter] public long? GlobalRevision { get; set; }
+
+    /// <summary>True while unsaved Global edits are retained against a newer server revision.</summary>
+    [Parameter] public bool GlobalStale { get; set; }
+    [Parameter] public EventCallback<Guid> TestPush { get; set; }
+    [Parameter] public EventCallback<Guid> RevokePush { get; set; }
+
+    /// <summary>True once the saved inventory owns camera enablement; the legacy checkboxes are then inert.</summary>
+    [Parameter] public bool InventoryModeActive { get; set; }
+
+    /// <summary>The camera inventory manager rendered inside the Global scope (administrators only).</summary>
+    [Parameter] public RenderFragment? CameraManagement { get; set; }
+
+    private long ConfigurationRevision => GlobalRevision ?? GlobalConfiguration?.Revision ?? 0;
+    private IReadOnlyList<CameraDescriptor> OrderedCameras => Preferences.CameraOrder
+        .Select(id => Cameras.FirstOrDefault(camera => camera.Id == id))
+        .Where(camera => camera is not null).Cast<CameraDescriptor>().ToArray();
+    private Task ToggleNotificationPreviews(ChangeEventArgs args) =>
+        NotificationPreviewsChanged.InvokeAsync(args.Value is true || args.Value?.ToString() == "true");
+    private static string PushStatus(PushInstallation installation) => installation.Expired
+        ? "Expired"
+        : installation.LastDeliveryResult is null
+            ? "No test delivery recorded"
+            : $"Last delivery: {installation.LastDeliveryResult}";
+}

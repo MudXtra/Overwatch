@@ -1,0 +1,753 @@
+@using CameraSecurityDashboard.Client.Services
+@inject IJSRuntime JS
+
+<section class="camera-setup" data-camera-setup aria-labelledby="camera-setup-title">
+    <div class="camera-setup-heading">
+        <h3 id="camera-setup-title">Cameras</h3>
+        <span class="telemetry" data-setup-revision>REV @(_loaded?.Revision ?? 0)</span>
+        @if (_loaded is { } revisions && revisions.ActiveRevision != revisions.Revision)
+        {
+            <span class="telemetry" role="status" data-setup-active-revision>
+                Saved rev @revisions.Revision, active rev @revisions.ActiveRevision
+            </span>
+        }
+    </div>
+    <p class="fine-print" data-setup-enablement-note>
+        Enabled controls monitoring display only: a hidden or disabled camera stops appearing on the Monitor
+        view, but this does not revoke its Home Assistant Ingress media access.
+    </p>
+
+    @if (_loading)
+    {
+        <p data-setup-loading>Loading camera inventory…</p>
+    }
+    else if (_unavailable is not null)
+    {
+        <p class="fine-print" data-setup-unavailable>@_unavailable</p>
+    }
+    else if (_loaded is not null)
+    {
+        @if (_navigationWarning)
+        {
+            <div class="connection-banner" role="alert" data-setup-dirty-navigation>
+                Unsaved camera changes. Save or cancel them before leaving this page.
+            </div>
+        }
+        @if (_conflict)
+        {
+            <div class="connection-banner" role="alert" data-setup-conflict>
+                A newer camera configuration exists on the server. Your unsaved draft is kept; review it, then
+                reload to pick up the newer revision before saving again.
+                <button type="button" class="button secondary" data-setup-reload @onclick="ReloadAsync">Reload</button>
+            </div>
+        }
+        @if (_discoveryOffline)
+        {
+            <div class="connection-banner" role="status" data-setup-offline>
+                Home Assistant unavailable; discovery not refreshed. Entity references can still be entered by
+                hand and are saved as entered, unvalidated.
+            </div>
+        }
+        @if (_serverError is not null)
+        {
+            <div class="connection-banner" role="alert" data-setup-server-error>@_serverError</div>
+        }
+        @if (_status is not null)
+        {
+            <p class="fine-print" role="status" data-setup-status>@_status</p>
+        }
+        @if (_restartNote)
+        {
+            <p class="fine-print" role="status" data-setup-restart-note>
+                Saved. Restart the add-on (Settings → Add-ons → Restart) to begin monitoring with this inventory.
+            </p>
+        }
+
+        <div class="camera-setup-toolbar action-row">
+            <button type="button" class="button secondary" data-setup-discover disabled="@_busy"
+                    @onclick="DiscoverAsync">Refresh from Home Assistant</button>
+            @if (Mode == "live" && !_loaded.HasInventory)
+            {
+                <button type="button" class="button secondary" data-setup-import disabled="@_busy"
+                        @onclick="ImportAsync">Import current cameras</button>
+            }
+            <button type="button" class="button secondary" data-setup-add disabled="@_busy"
+                    @onclick="AddCamera">Add camera</button>
+        </div>
+
+        @if (_draft.Count == 0)
+        {
+            <p class="empty-state" data-setup-empty>
+                No cameras in the inventory yet. Add a camera, @(Mode == "live" && !_loaded.HasInventory
+                    ? "or import the current cameras as an editable draft."
+                    : Mode == "setup" ? "then activate the inventory." : "then save.")
+            </p>
+        }
+        else
+        {
+            <p class="fine-print" data-setup-count>@_draft.Count configured</p>
+            <div class="camera-setup-grid @(_selected is not null ? "has-selection" : null)">
+                <ol class="camera-setup-list" data-setup-list>
+                    @for (var index = 0; index < _draft.Count; index++)
+                    {
+                        var itemIndex = index;
+                        var item = _draft[index];
+                        <li>
+                            <button type="button" class="@(_selected == itemIndex ? "is-selected" : null)"
+                                    data-setup-camera="@(item.Id ?? $"new-{itemIndex}")"
+                                    @onclick="() => SelectCamera(itemIndex)">
+                                <strong>@(string.IsNullOrWhiteSpace(item.DisplayName) ? "(unnamed camera)" : item.DisplayName)</strong>
+                                <small>@Summary(item)</small>
+                            </button>
+                        </li>
+                    }
+                </ol>
+                @if (_pendingSelection is not null)
+                {
+                    <div class="connection-banner" role="alertdialog" aria-label="Unsaved camera edits" data-setup-dirty>
+                        This camera has unsaved edits. Switch anyway and discard them?
+                        <span class="action-row">
+                            <button type="button" class="button secondary" data-setup-dirty-discard @onclick="DiscardAndSwitch">Discard edits</button>
+                            <button type="button" class="button secondary" data-setup-dirty-stay @onclick="StaySelected">Keep editing</button>
+                        </span>
+                    </div>
+                }
+                @if (Selected is { } selected)
+                {
+                    <div class="camera-setup-editor" data-setup-editor>
+                        <button type="button" class="button secondary setup-back" data-setup-back
+                                @onclick="() => _selected = null">Back to list</button>
+                        <label>
+                            Camera name
+                            <input type="text" data-setup-name @bind="selected.DisplayName" />
+                            @if (ErrorFor("name") is { } nameError)
+                            {
+                                <p class="field-error" data-setup-error-name>@nameError</p>
+                            }
+                        </label>
+                        <label>
+                            Display order
+                            <input type="number" data-setup-order @bind="selected.DisplayOrder" />
+                        </label>
+                        <label>
+                            <input type="checkbox" data-setup-enabled @bind="selected.Enabled" />
+                            Enabled (shown on the Monitor view)
+                        </label>
+                        <fieldset>
+                            <legend>Display sources</legend>
+                            @if (ErrorFor("source") is { } sourceError)
+                            {
+                                <p class="field-error" data-setup-error-source>@sourceError</p>
+                            }
+                            @ReferenceField("Snapshot entity", "snapshot", "setup-cameras-options")
+                            @ReferenceField("Live stream entity", "live", "setup-cameras-options")
+                        </fieldset>
+                        <fieldset>
+                            <legend>Event roles</legend>
+                            <p class="fine-print" data-setup-events-note>
+                                Event roles are stored with the camera and resolved by the server's event pipeline.
+                                Saving them prepares attribution; it does not by itself start live event delivery —
+                                automatic event ingestion arrives with the event subscription work.
+                            </p>
+                            @ReferenceField("Motion sensor", "motion", "setup-sensors-options")
+                            @ReferenceField("Person sensor", "person", "setup-sensors-options")
+                            @ReferenceField("Vehicle sensor", "vehicle", "setup-sensors-options")
+                            @ReferenceField("Doorbell sensor", "doorbell", "setup-sensors-options")
+                        </fieldset>
+                        <div class="action-row">
+                            <button type="button" class="button secondary" data-setup-remove
+                                    @onclick="RemoveSelected">Remove camera</button>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+
+        @if (Mode == "setup" && !_loaded.InventoryModeActive)
+        {
+            <p class="fine-print" data-setup-draft-note>
+                This process is in setup: camera drafts stay in this browser only, and nothing is saved until you
+                activate. Activating the inventory creates the configuration; monitoring then begins after the
+                add-on restarts.
+            </p>
+        }
+        <div class="action-row camera-setup-actions">
+            @if (_loaded.InventoryModeActive || Mode != "setup")
+            {
+                <button type="button" class="button primary" data-setup-save disabled="@_busy"
+                        @onclick="SaveCurrentModeAsync">@(_loaded.InventoryModeActive ? "Save cameras" : "Save draft")</button>
+            }
+            <button type="button" class="button secondary" data-setup-cancel disabled="@_busy"
+                    @onclick="CancelEdits">Cancel</button>
+            @if (!_loaded.InventoryModeActive)
+            {
+                <button type="button" class="button primary" data-setup-activate disabled="@_busy"
+                        @onclick="ArmActivation">Activate inventory…</button>
+            }
+        </div>
+
+        @if (_discovery is not null)
+        {
+            <datalist id="setup-cameras-options">
+                @foreach (var entity in _discovery.Entities.Where(entity => entity.Domain == "camera"))
+                {
+                    <option value="@entity.EntityId">@entity.Name@(entity.Available ? "" : " (unavailable)")</option>
+                }
+            </datalist>
+            <datalist id="setup-sensors-options">
+                @foreach (var entity in _discovery.Entities.Where(entity => entity.Domain == "binary_sensor"))
+                {
+                    <option value="@entity.EntityId">@entity.Name@(entity.Available ? "" : " (unavailable)")</option>
+                }
+            </datalist>
+            @if (_discovery.Truncated)
+            {
+                <p class="fine-print" data-setup-truncated>Home Assistant reported more entities than the listing bound; refine by search in the field.</p>
+            }
+        }
+    }
+
+    @if (_activationArmed && _loaded is not null)
+    {
+        <dialog class="confirmation-dialog" aria-labelledby="setup-activate-title" @ref="_activationDialog"
+                @oncancel="CancelActivation" data-setup-activate-confirm>
+            <p class="eyebrow">Explicit monitoring opt-in</p>
+            <h2 id="setup-activate-title">Activate the camera inventory?</h2>
+            <p>
+                Saving will replace the compiled legacy camera configuration with the @_draft.Count
+                camera@(_draft.Count == 1 ? "" : "s") in this inventory as the monitored camera set.
+            </p>
+            <ul>
+                <li>Sirens, the enabled siren list and alarm Stop targets stay unchanged.</li>
+                <li>Hiding or disabling a camera stops monitoring display only, not Ingress media access.</li>
+                @if (Mode == "setup")
+                {
+                    <li>This process is still in setup: monitoring begins after the add-on restarts.</li>
+                }
+                else
+                {
+                    <li>The change publishes immediately; no restart is needed.</li>
+                }
+                @if (LiveLossCameraNames() is { Count: > 0 } liveLosses)
+                {
+                    <li data-setup-live-loss>
+                        Ring live view is not available in inventory mode. After activation these cameras will have
+                        no live source: @string.Join(", ", liveLosses).
+                    </li>
+                }
+            </ul>
+            <div class="action-row">
+                <button type="button" class="button primary" data-setup-activate-confirm-button @ref="_activationConfirmButton"
+                        @onclick="ConfirmActivationAsync">Activate inventory</button>
+                <button type="button" class="button secondary" data-setup-activate-cancel @onclick="CancelActivation">Cancel</button>
+            </div>
+        </dialog>
+    }
+    <NavigationLock ConfirmExternalNavigation="@Dirty" OnBeforeInternalNavigation="GuardNavigationAsync" />
+</section>
+
+@code {
+    [Parameter, EditorRequired] public IDashboardApi Api { get; set; } = default!;
+
+    /// <summary>The server process mode (<c>live</c> or <c>setup</c>); demo installs never render this panel.</summary>
+    [Parameter] public string Mode { get; set; } = "live";
+
+    /// <summary>Raised after a successful save, import or activation with the fresh inventory state.</summary>
+    [Parameter] public EventCallback<CameraInventoryState> InventoryChanged { get; set; }
+
+    private sealed class DraftCamera
+    {
+        public string? Id;
+        public string DisplayName = "";
+        public int DisplayOrder;
+        public bool Enabled = true;
+        public string Snapshot = "";
+        public string Live = "";
+        public string Motion = "";
+        public string Person = "";
+        public string Vehicle = "";
+        public string Doorbell = "";
+
+        public static DraftCamera From(InventoryCameraView view) => new()
+        {
+            Id = view.Id,
+            DisplayName = view.DisplayName,
+            DisplayOrder = view.DisplayOrder,
+            Enabled = view.Enabled,
+            Snapshot = view.SnapshotEntityId ?? "",
+            Live = view.LiveEntityId ?? "",
+            Motion = view.MotionEntityId ?? "",
+            Person = view.PersonEntityId ?? "",
+            Vehicle = view.VehicleEntityId ?? "",
+            Doorbell = view.DoorbellEntityId ?? "",
+        };
+
+        public InventoryCameraView ToView() => new(
+            Id, DisplayName.Trim(), DisplayOrder, Enabled,
+            Blank(Snapshot), Blank(Live), Blank(Motion), Blank(Person), Blank(Vehicle), Blank(Doorbell));
+
+        private static string? Blank(string value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    }
+
+    private readonly List<DraftCamera> _draft = [];
+    private readonly Dictionary<string, string> _errors = new(StringComparer.Ordinal);
+    private CameraInventoryState? _loaded;
+    private EntityDiscoveryResult? _discovery;
+    private bool _loading = true;
+    private string? _unavailable;
+    private bool _busy;
+    private bool _conflict;
+    private bool _discoveryOffline;
+    private bool _discoveryAttempted;
+    private string? _status;
+    private string? _serverError;
+    private bool _restartNote;
+    private bool _navigationWarning;
+    private int? _selected;
+    private int? _pendingSelection;
+    private bool _activationArmed;
+    private bool _activationShown;
+    private ElementReference _activationDialog;
+    private ElementReference _activationConfirmButton;
+
+    private DraftCamera? Selected => _selected is { } index && index < _draft.Count ? _draft[index] : null;
+
+    private bool Dirty => _loaded is not null &&
+        !_draft.Select(camera => camera.ToView()).SequenceEqual(SortedCameras(_loaded));
+
+    /// <summary>
+    /// Draft cameras that lose live view on activation: session-limited in legacy per the server-derived id
+    /// set, with no live binding in the current draft. A camera the admin bound a live entity to is excluded.
+    /// </summary>
+    private List<string> LiveLossCameraNames() => _loaded is null
+        ? []
+        : [.. _draft
+            .Where(camera => camera.Id is not null &&
+                _loaded.SessionLimitedLiveCameraIds.Contains(camera.Id, StringComparer.Ordinal) &&
+                string.IsNullOrWhiteSpace(camera.Live))
+            .Select(camera => string.IsNullOrWhiteSpace(camera.DisplayName) ? "(unnamed camera)" : camera.DisplayName.Trim())];
+
+    private static IEnumerable<InventoryCameraView> SortedCameras(CameraInventoryState state) => state.Cameras
+        .OrderBy(camera => camera.DisplayOrder)
+        .ThenBy(camera => camera.Id, StringComparer.Ordinal);
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_activationArmed && !_activationShown)
+        {
+            _activationShown = true;
+            await JS.InvokeVoidAsync("watchfloorDialog.show", _activationDialog);
+            await _activationConfirmButton.FocusAsync();
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            ApplyLoaded(await Api.GetCameraInventoryAsync());
+        }
+        catch (DashboardRequestRefusedException exception)
+        {
+            _unavailable = exception.Error == "demo-mode"
+                ? "Camera setup is unavailable in demo mode. Exit the demo first."
+                : $"Camera setup is unavailable: {exception.Error}.";
+        }
+        catch (HttpRequestException)
+        {
+            _unavailable = "Camera inventory is unavailable while server truth cannot be verified.";
+        }
+        catch (NotSupportedException)
+        {
+            _unavailable = "Camera setup is not available from this client.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void ApplyLoaded(CameraInventoryState state)
+    {
+        var selectedId = Selected?.Id;
+        _loaded = state;
+        _draft.Clear();
+        _draft.AddRange(SortedCameras(state).Select(DraftCamera.From));
+        _selected = selectedId is null
+            ? _selected is { } index && index < _draft.Count ? index : null
+            : _draft.FindIndex(camera => camera.Id == selectedId) is var found && found >= 0 ? found : null;
+        _conflict = false;
+        _errors.Clear();
+        _navigationWarning = false;
+    }
+
+    private static string Summary(DraftCamera camera)
+    {
+        var roles = new List<string>(4);
+        if (!string.IsNullOrWhiteSpace(camera.Snapshot)) roles.Add("Snapshot");
+        if (!string.IsNullOrWhiteSpace(camera.Live)) roles.Add("Live");
+        if (!string.IsNullOrWhiteSpace(camera.Motion) || !string.IsNullOrWhiteSpace(camera.Person) ||
+            !string.IsNullOrWhiteSpace(camera.Vehicle) || !string.IsNullOrWhiteSpace(camera.Doorbell))
+        {
+            roles.Add("Events");
+        }
+
+        var capability = roles.Count == 0 ? "No roles bound" : string.Join(" · ", roles);
+        return $"{capability} · {(camera.Enabled ? "Enabled" : "Disabled")}{(camera.Id is null ? " · Unsaved" : "")}";
+    }
+
+    private void SelectCamera(int index)
+    {
+        if (_selected == index)
+        {
+            return;
+        }
+
+        if (Dirty && _selected is not null)
+        {
+            _pendingSelection = index;
+            return;
+        }
+
+        _selected = index;
+        _pendingSelection = null;
+    }
+
+    private void StaySelected() => _pendingSelection = null;
+
+    private void DiscardAndSwitch()
+    {
+        var target = _pendingSelection;
+        var targetId = target is { } pendingIndex && pendingIndex < _draft.Count ? _draft[pendingIndex].Id : null;
+        if (_loaded is not null)
+        {
+            _selected = null;
+            ApplyLoaded(_loaded);
+        }
+
+        _selected = targetId is null
+            ? target is { } raw && raw < _draft.Count ? raw : null
+            : _draft.FindIndex(camera => camera.Id == targetId) is var found && found >= 0 ? found : null;
+        _pendingSelection = null;
+    }
+
+    private void AddCamera()
+    {
+        _draft.Add(new DraftCamera
+        {
+            DisplayOrder = _draft.Count == 0 ? 0 : _draft.Max(camera => camera.DisplayOrder) + 1,
+        });
+        _selected = _draft.Count - 1;
+        _pendingSelection = null;
+        _status = null;
+    }
+
+    private void RemoveSelected()
+    {
+        if (_selected is { } index && index < _draft.Count)
+        {
+            _draft.RemoveAt(index);
+            _selected = null;
+            _errors.Clear();
+        }
+    }
+
+    private void CancelEdits()
+    {
+        if (_loaded is not null)
+        {
+            _selected = null;
+            ApplyLoaded(_loaded);
+            _status = "Camera changes cancelled.";
+        }
+    }
+
+    private async Task ReloadAsync()
+    {
+        _busy = true;
+        try
+        {
+            _selected = null;
+            ApplyLoaded(await Api.GetCameraInventoryAsync());
+            _status = "Reloaded the newer camera configuration.";
+        }
+        catch (HttpRequestException)
+        {
+            _serverError = "Reload failed; the server could not be reached.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task DiscoverAsync()
+    {
+        _discoveryAttempted = true;
+        _discoveryOffline = false;
+        _busy = true;
+        try
+        {
+            _discovery = await Api.DiscoverEntitiesAsync();
+        }
+        catch (DiscoveryUnavailableException)
+        {
+            _discoveryOffline = true;
+        }
+        catch (HttpRequestException)
+        {
+            _discoveryOffline = true;
+        }
+        catch (DashboardRequestRefusedException exception)
+        {
+            _serverError = $"Discovery refused: {exception.Error}.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ImportAsync()
+    {
+        if (_loaded is null)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            _ = await Api.ImportLegacyCamerasAsync(_loaded.Revision);
+            ApplyLoaded(await Api.GetCameraInventoryAsync());
+            _status = "Imported the current cameras as an editable draft. Monitoring is unchanged until you activate.";
+            await InventoryChanged.InvokeAsync(_loaded);
+        }
+        catch (ConfigurationRevisionConflictException)
+        {
+            _conflict = true;
+        }
+        catch (DashboardRequestRefusedException exception)
+        {
+            _serverError = exception.Error == "inventory-already-present"
+                ? "A camera draft already exists with edits; importing would overwrite them, so nothing was changed."
+                : $"Import refused: {exception.Error}.";
+        }
+        catch (HttpRequestException)
+        {
+            _serverError = "Import failed; the server could not be reached.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private Task SaveCurrentModeAsync() =>
+        SaveAsync(_loaded?.InventoryModeActive is true ? "Inventory" : "Legacy");
+
+    private void ArmActivation()
+    {
+        _activationArmed = true;
+        _activationShown = false;
+    }
+
+    private void CancelActivation()
+    {
+        _activationArmed = false;
+        _activationShown = false;
+    }
+
+    private async Task ConfirmActivationAsync()
+    {
+        CancelActivation();
+        await SaveAsync("Inventory");
+    }
+
+    private async Task SaveAsync(string monitoringMode)
+    {
+        if (_loaded is null || !ValidateDraft())
+        {
+            return;
+        }
+
+        _busy = true;
+        _serverError = null;
+        _status = null;
+        try
+        {
+            var result = await Api.SaveCameraInventoryAsync(
+                _loaded.Revision, monitoringMode, [.. _draft.Select(camera => camera.ToView())]);
+            // Presence is the server's answer: an explicitly saved empty inventory counts, a camera count does not.
+            ApplyLoaded(new CameraInventoryState(
+                result.Revision, result.ActiveRevision, result.MonitoringMode, result.HasInventory, result.Cameras)
+            {
+                SessionLimitedLiveCameraIds = result.SessionLimitedLiveCameraIds,
+            });
+            _restartNote = Mode == "setup" &&
+                result.MonitoringMode.Equals("Inventory", StringComparison.OrdinalIgnoreCase);
+            _status = _restartNote
+                ? null
+                : monitoringMode == "Inventory"
+                    ? result.Applied
+                        ? "Camera inventory saved and active."
+                        : "Camera inventory saved; activation is pending (see the active revision)."
+                    : "Camera draft saved. Monitoring is unchanged until you activate the inventory.";
+            await InventoryChanged.InvokeAsync(_loaded);
+        }
+        catch (ConfigurationRevisionConflictException)
+        {
+            _conflict = true;
+        }
+        catch (DashboardRequestRefusedException exception)
+        {
+            _serverError = exception.Error == "setup-requires-activation"
+                ? "Nothing is saved during setup: your draft stays in this browser only. Use Activate inventory to create the configuration."
+                : $"Save refused: {exception.Message}";
+        }
+        catch (HttpRequestException)
+        {
+            _serverError = "Save failed; the server could not be reached. The draft is unchanged.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private bool ValidateDraft()
+    {
+        _errors.Clear();
+        for (var index = 0; index < _draft.Count; index++)
+        {
+            var camera = _draft[index];
+            if (string.IsNullOrWhiteSpace(camera.DisplayName))
+            {
+                _errors[$"{index}:name"] = "A camera needs a display name.";
+            }
+
+            ValidateReference(index, "snapshot", camera.Snapshot, "camera");
+            ValidateReference(index, "live", camera.Live, "camera");
+            ValidateReference(index, "motion", camera.Motion, "binary_sensor");
+            ValidateReference(index, "person", camera.Person, "binary_sensor");
+            ValidateReference(index, "vehicle", camera.Vehicle, "binary_sensor");
+            ValidateReference(index, "doorbell", camera.Doorbell, "binary_sensor");
+            if (camera.Enabled && string.IsNullOrWhiteSpace(camera.Snapshot) && string.IsNullOrWhiteSpace(camera.Live))
+            {
+                _errors[$"{index}:source"] =
+                    "An enabled camera needs a snapshot or a live reference to show. Disable it to keep a draft.";
+            }
+        }
+
+        if (_errors.Count == 0)
+        {
+            return true;
+        }
+
+        // Surface the first offending camera so its errors render next to the fields.
+        var firstInvalid = _errors.Keys
+            .Select(key => int.Parse(key[..key.IndexOf(':')], System.Globalization.CultureInfo.InvariantCulture))
+            .Min();
+        _selected = firstInvalid;
+        _pendingSelection = null;
+        return false;
+    }
+
+    private void ValidateReference(int index, string field, string value, string domain)
+    {
+        if (!string.IsNullOrWhiteSpace(value) && !IsEntityReference(value.Trim(), domain))
+        {
+            _errors[$"{index}:{field}"] = $"Must be a {domain}. entity reference ({domain}.entity_id).";
+        }
+    }
+
+    private string? ErrorFor(string field) =>
+        _selected is { } index && _errors.TryGetValue($"{index}:{field}", out var message) ? message : null;
+
+    private static bool IsEntityReference(string value, string domain)
+    {
+        if (value.Length <= domain.Length + 1 || value.Length > 255 ||
+            !value.StartsWith(domain + ".", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        for (var index = domain.Length + 1; index < value.Length; index++)
+        {
+            if (value[index] is not ((>= 'a' and <= 'z') or (>= '0' and <= '9') or '_'))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private bool IsUnvalidated(string value) =>
+        _discoveryAttempted && !string.IsNullOrWhiteSpace(value) &&
+        _discovery?.Entities.Any(entity => entity.EntityId == value.Trim()) is not true;
+
+    private string FieldValue(DraftCamera camera, string field) => field switch
+    {
+        "snapshot" => camera.Snapshot,
+        "live" => camera.Live,
+        "motion" => camera.Motion,
+        "person" => camera.Person,
+        "vehicle" => camera.Vehicle,
+        _ => camera.Doorbell,
+    };
+
+    private void SetFieldValue(DraftCamera camera, string field, string value)
+    {
+        switch (field)
+        {
+            case "snapshot": camera.Snapshot = value; break;
+            case "live": camera.Live = value; break;
+            case "motion": camera.Motion = value; break;
+            case "person": camera.Person = value; break;
+            case "vehicle": camera.Vehicle = value; break;
+            default: camera.Doorbell = value; break;
+        }
+    }
+
+    private RenderFragment ReferenceField(string label, string field, string optionsId) => __builder =>
+    {
+        var camera = Selected;
+        if (camera is null)
+        {
+            return;
+        }
+
+        <label>
+            @label
+            <input type="text" list="@optionsId" value="@FieldValue(camera, field)"
+                   @attributes="@Marker("data-setup-", field)"
+                   @onchange="@(args => SetFieldValue(camera, field, args.Value?.ToString() ?? ""))" />
+            @if (ErrorFor(field) is { } error)
+            {
+                <p class="field-error" @attributes="@Marker("data-setup-error-", field)">@error</p>
+            }
+            else if (IsUnvalidated(FieldValue(camera, field)))
+            {
+                <p class="fine-print" @attributes="@Marker("data-setup-unvalidated-", field)">
+                    This entity was not found in the last discovery refresh; it is saved as entered, unvalidated.
+                </p>
+            }
+        </label>
+    };
+
+    private static Dictionary<string, object> Marker(string prefix, string field) => new() { [prefix + field] = true };
+
+    private Task GuardNavigationAsync(LocationChangingContext context)
+    {
+        if (Dirty)
+        {
+            context.PreventNavigation();
+            _navigationWarning = true;
+        }
+
+        return Task.CompletedTask;
+    }
+}

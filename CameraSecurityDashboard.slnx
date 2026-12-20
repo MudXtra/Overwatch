@@ -1,0 +1,23 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/CameraSecurityDashboard.Application/CameraSecurityDashboard.Application.csproj" />
+    <Project Path="src/CameraSecurityDashboard.Client/CameraSecurityDashboard.Client.csproj" />
+    <Project Path="src/CameraSecurityDashboard.Contracts/CameraSecurityDashboard.Contracts.csproj" />
+    <Project Path="src/CameraSecurityDashboard.Domain/CameraSecurityDashboard.Domain.csproj" />
+    <Project Path="src/CameraSecurityDashboard.Infrastructure/CameraSecurityDashboard.Infrastructure.csproj" />
+    <Project Path="src/CameraSecurityDashboard.Server/CameraSecurityDashboard.Server.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/CameraSecurityDashboard.Application.Tests/CameraSecurityDashboard.Application.Tests.csproj" />
+    <Project Path="tests/CameraSecurityDashboard.BrowserTests/CameraSecurityDashboard.BrowserTests.csproj" />
+    <Project Path="tests/CameraSecurityDashboard.Client.Tests/CameraSecurityDashboard.Client.Tests.csproj" />
+    <Project Path="tests/CameraSecurityDashboard.CompatibilityProbe.Tests/CameraSecurityDashboard.CompatibilityProbe.Tests.csproj" />
+    <Project Path="tests/CameraSecurityDashboard.Domain.Tests/CameraSecurityDashboard.Domain.Tests.csproj" />
+    <Project Path="tests/CameraSecurityDashboard.Infrastructure.Tests/CameraSecurityDashboard.Infrastructure.Tests.csproj" />
+    <Project Path="tests/CameraSecurityDashboard.Package.Tests/CameraSecurityDashboard.Package.Tests.csproj" />
+    <Project Path="tests/CameraSecurityDashboard.Server.IntegrationTests/CameraSecurityDashboard.Server.IntegrationTests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/CameraSecurityDashboard.CompatibilityProbe/CameraSecurityDashboard.CompatibilityProbe.csproj" />
+  </Folder>
+</Solution>

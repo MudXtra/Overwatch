@@ -1,0 +1,348 @@
+@using CameraSecurityDashboard.Client.Services
+@using CameraSecurityDashboard.Client.State
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+<section class="monitor-grid" aria-labelledby="monitor-title">
+    <div class="monitor-main">
+        <header class="section-heading">
+            <div>
+                <p class="eyebrow">@Bootstrap.Display.Name / Monitor</p>
+                <h1 id="monitor-title">Live security view</h1>
+            </div>
+            <div class="health-cluster" aria-label="System health">
+                <span class="status-chip status-@HealthClass">@HealthLabel</span>
+                <span class="telemetry">SEQ @Bootstrap.StateSequence</span>
+            </div>
+        </header>
+
+        <article class="live-surface" aria-label="Main camera surface">
+            <div class="live-frame">
+                @if (MediaPath is not null && !_mediaFailed)
+                {
+                    <video class="live-media" data-live-media @ref="_video" hidden
+                           autoplay muted playsinline aria-label="@FocusedCamera?.Name live video"></video>
+                    <img class="live-media" data-snapshot-media @ref="_snapshot" hidden
+                         alt="@FocusedCamera?.Name snapshot" @onerror="HandleMediaError" />
+                }
+                <div class="camera-wordmark" data-main-camera>@FocusedCamera?.Name</div>
+                <div class="frame-grid" aria-hidden="true"></div>
+                <p class="surface-message">@SurfaceMessage</p>
+            </div>
+            <footer class="surface-telemetry">
+                <span class="media-state media-@MediaState.ToLowerInvariant()" data-media-state>@MediaState</span>
+                <span>@FocusedCamera?.Provider</span>
+                <span>@FocusReasonLabel</span>
+                <span>@(Preferences.AudioEnabled ? "AUDIO ON" : "MUTED")</span>
+            </footer>
+            <div class="surface-actions" aria-label="Focused camera controls">
+                <button type="button" class="button secondary" data-audio-toggle @onclick="ToggleAudio">
+                    @(Preferences.AudioEnabled ? "Mute audio" : "Enable audio")
+                </button>
+                @if (Preferences.PinnedCameraId == FocusedCameraId)
+                {
+                    <button type="button" class="button secondary" data-camera-unpin @onclick="ClearPin">Unpin camera</button>
+                }
+                else if (FocusedCameraId is not null)
+                {
+                    <button type="button" class="button secondary" data-camera-pin @onclick="PinFocusedCamera">Pin camera</button>
+                }
+                @if (HasSuspendedPin)
+                {
+                    <button type="button" class="button secondary" data-return-to-pin
+                            disabled="@(!CanReturnToPinnedCamera)" @onclick="ReturnToPinnedCamera">
+                        @(CanReturnToPinnedCamera ? "Return to pinned camera" : "Pinned camera unavailable")
+                    </button>
+                }
+            </div>
+        </article>
+
+        <nav class="camera-rail" aria-label="Cameras">
+            @foreach (var camera in OrderedCameras)
+            {
+                <button type="button" class="camera-tile @(camera.Id == FocusedCameraId ? "is-focused" : null)"
+                        aria-label="@camera.Name" data-camera-tile
+                        disabled="@(!camera.Enabled || ConnectionState is not ClientConnectionState.Online)"
+                        @onclick="() => SelectCamera.InvokeAsync(camera.Id)">
+                    @if (camera.Id != FocusedCameraId)
+                    {
+                        <SecondaryMediaSurface @key="camera.Id" Camera="camera" ConnectionState="ConnectionState"
+                            Mode="@(Preferences.DisplayModes.GetValueOrDefault(camera.Id, CameraDisplayMode.Snapshot))" />
+                    }
+                    else
+                    {
+                        <span class="tile-preview" aria-hidden="true">@camera.Name[0]</span>
+                    }
+                    <span class="tile-copy">
+                        <strong>@camera.Name</strong>
+                        <small>@(camera.Healthy ? (camera.PersistentLive ? "Live capable" : "Session limited") : "Offline")</small>
+                    </span>
+                </button>
+            }
+        </nav>
+    </div>
+
+    <aside class="monitor-side" aria-label="Incidents and alarm controls">
+        <section class="alarm-panel alarm-@Bootstrap.Alarm.State.ToString().ToLowerInvariant()">
+            <p class="eyebrow">Global sirens</p>
+            <h2>@AlarmLabel</h2>
+            @if (AlarmError is not null)
+            {
+                <p class="alert-copy" role="alert" data-alarm-error>@AlarmError</p>
+            }
+            @if (Bootstrap.Alarm.FailedDevices.Count > 0)
+            {
+                <p class="alert-copy">Needs reconciliation: @string.Join(", ", Bootstrap.Alarm.FailedDevices)</p>
+            }
+            <div class="action-row">
+                <button type="button" class="button danger" data-alarm-activate @ref="_activationButton" disabled="@(!CanActivate)"
+                        aria-describedby="@(ActivateReason is null ? null : ActivateReasonId)" @onclick="RequestAlarmConfirmation">
+                    Activate all sirens
+                </button>
+                <button type="button" class="button stop" data-alarm-stop disabled="@(!CanStop)" @onclick="StopAlarm">
+                    Stop all sirens
+                </button>
+            </div>
+            @if (ActivateReason is not null)
+            {
+                <p class="alert-copy activate-reason" id="@ActivateReasonId" data-alarm-activate-reason data-alarm-unavailable="@(!Bootstrap.HasEnabledSirens ? true : null)">@ActivateReason</p>
+            }
+            <p class="fine-print">Activation always requires a second confirmation naming every enabled siren.</p>
+        </section>
+
+        <section class="incident-panel">
+            <div class="panel-heading">
+                <div>
+                    <p class="eyebrow">Recent activity</p>
+                    <h2>Latest five incidents</h2>
+                </div>
+                <a href="history" class="text-link">All history</a>
+            </div>
+            @if (Bootstrap.RecentIncidents.Count == 0)
+            {
+                <p class="empty-state">No incidents in the past seven days.</p>
+            }
+            else
+            {
+                <ol class="incident-list">
+                    @foreach (var incident in Bootstrap.RecentIncidents.Take(5))
+                    {
+                        <li data-recent-incident>
+                            <a href="history/@incident.Id">
+                                <span class="incident-priority">@incident.HighestPriority</span>
+                                <strong>@CameraNames(incident.CameraIds)</strong>
+                                <time datetime="@incident.StartedAt.ToString("O")">@incident.StartedAt.ToLocalTime().ToString("h:mm tt")</time>
+                            </a>
+                        </li>
+                    }
+                </ol>
+            }
+        </section>
+    </aside>
+</section>
+
+@if (Bootstrap.Alarm.State is AlarmState.Confirming && PendingAlarmIntent is not null)
+{
+    <dialog class="confirmation-dialog" aria-labelledby="alarm-confirm-title" @ref="_dialog"
+            @oncancel="CancelAndRestoreFocusAsync" data-alarm-confirmation>
+        <p class="eyebrow">Two-step safety check</p>
+        <h2 id="alarm-confirm-title">Activate every enabled siren?</h2>
+        <p>The repeating alarm cycle will include exactly:</p>
+        <ul>
+            @foreach (var siren in PendingAlarmIntent.EnabledSirens)
+            {
+                <li>@siren</li>
+            }
+        </ul>
+        <p class="fine-print">This intent expires at @PendingAlarmIntent.ExpiresAt.ToLocalTime().ToString("T").</p>
+        <div class="action-row">
+            <button type="button" class="button danger" data-alarm-confirm @ref="_confirmButton" @onclick="ConfirmAndRestoreFocusAsync">Confirm activation</button>
+            <button type="button" class="button secondary" data-alarm-cancel @onclick="CancelAndRestoreFocusAsync">Cancel</button>
+        </div>
+    </dialog>
+}
+
+@code {
+    [Parameter, EditorRequired] public DashboardBootstrap Bootstrap { get; set; } = default!;
+    [Parameter, EditorRequired] public InstallationPreferences Preferences { get; set; } = default!;
+    [Parameter] public string? FocusedCameraId { get; set; }
+    [Parameter] public string? MediaPath { get; set; }
+    [Parameter] public FocusReason FocusReason { get; set; } = FocusReason.PreferredPrimary;
+    [Parameter] public bool HasSuspendedPin { get; set; }
+    [Parameter] public bool CanReturnToPinnedCamera { get; set; }
+    [Parameter] public ClientConnectionState ConnectionState { get; set; } = ClientConnectionState.Online;
+    [Parameter] public string? AlarmError { get; set; }
+    [Parameter] public bool AlarmRequestPending { get; set; }
+    [Parameter] public AlarmIntent? PendingAlarmIntent { get; set; }
+    [Parameter] public EventCallback<string> SelectCamera { get; set; }
+    [Parameter] public EventCallback<string> PinCamera { get; set; }
+    [Parameter] public EventCallback ClearPin { get; set; }
+    [Parameter] public EventCallback<bool> SetAudioEnabled { get; set; }
+    [Parameter] public EventCallback RequestAlarmConfirmation { get; set; }
+    [Parameter] public EventCallback ConfirmAlarm { get; set; }
+    [Parameter] public EventCallback CancelAlarmConfirmation { get; set; }
+    [Parameter] public EventCallback StopAlarm { get; set; }
+    [Parameter] public EventCallback ReturnToPinnedCamera { get; set; }
+
+    private IEnumerable<CameraDescriptor> OrderedCameras
+    {
+        get
+        {
+            // Reconciled order first; disabled cameras still render (offline state), never vanish.
+            var active = Preferences.Reconcile(Bootstrap.Cameras).ActiveCameraOrder;
+            return active.Select(id => Bootstrap.Cameras.First(camera => camera.Id == id))
+                .Concat(Bootstrap.Cameras.Where(camera => !active.Contains(camera.Id, StringComparer.Ordinal)));
+        }
+    }
+
+    private CameraDescriptor? FocusedCamera => Bootstrap.Cameras.FirstOrDefault(camera => camera.Id == FocusedCameraId);
+    private string MediaState => ConnectionState is not ClientConnectionState.Online
+        ? "OFFLINE"
+        : FocusedCamera is null || !FocusedCamera.Enabled || !FocusedCamera.Healthy
+        ? "OFFLINE"
+        : _mediaFailed
+        ? "OFFLINE"
+        : MediaPath is not null ? (_observedMediaState == "unavailable" ? "SOURCE UNAVAILABLE" : _observedMediaState.ToUpperInvariant()) : "UNKNOWN";
+    private string SurfaceMessage => MediaState switch
+    {
+        "LIVE" => $"Verified decoded frame · {_frameAge ?? 0}s ago · {_delivery}",
+        "RECONNECTING" => $"Reconnecting · {(_frameAge is null ? "no verified frame" : $"last decoded frame {_frameAge}s ago")}",
+        "SNAPSHOT" => $"Snapshot observed {_frameAge ?? 0}s ago · capture time unknown · not live",
+        "OFFLINE" => "Snapshot unavailable",
+        "SOURCE UNAVAILABLE" => "Home Assistant could not provide this camera's image",
+        _ => "Live coverage unavailable · last frame not represented as live",
+    };
+    private string HealthLabel => ConnectionState switch
+    {
+        ClientConnectionState.Offline => "Offline shell",
+        ClientConnectionState.Resynchronizing => "Resynchronizing",
+        _ => Bootstrap.Health.HomeAssistant.Equals("connected", StringComparison.OrdinalIgnoreCase) ? "Systems nominal" : "Degraded",
+    };
+    private string HealthClass => HealthLabel == "Systems nominal" ? "healthy" : "degraded";
+    private string FocusReasonLabel => FocusReason switch
+    {
+        FocusReason.PreferredPrimary => "PREFERRED PRIMARY",
+        FocusReason.ManualSelection => "MANUAL SELECTION",
+        FocusReason.ManualPin => "PINNED",
+        FocusReason.AvailabilityFallback => "AVAILABILITY FALLBACK",
+        _ => FocusReason.ToString().ToUpperInvariant(),
+    };
+    private string AlarmLabel => Bootstrap.Alarm.State switch
+    {
+        AlarmState.Off => "Alarm off",
+        AlarmState.Active => "Alarm active",
+        AlarmState.Confirming => "Confirm activation",
+        AlarmState.Stopping => "Stopping sirens",
+        _ => "Alarm state unknown",
+    };
+    private bool CanOperateAlarm => Bootstrap.Capabilities.OperateAlarm;
+    private bool CanActivate => CanOperateAlarm && Bootstrap.HasEnabledSirens && !AlarmRequestPending && Bootstrap.Alarm.State is AlarmState.Off && ConnectionState is ClientConnectionState.Online;
+    private const string ActivateReasonId = "alarm-activate-reason";
+    // Why activation is unavailable, one cause per line, in the order a user can act on them.
+    private string? ActivateReason => CanActivate ? null
+        : ConnectionState is not ClientConnectionState.Online ? "Offline: activation needs a live connection to the dashboard."
+        : !CanOperateAlarm ? "Administrators only."
+        : !Bootstrap.HasEnabledSirens ? "No verified sirens enabled. Sirens are held until an administrator enables them in Global settings after the attended safety test."
+        : AlarmRequestPending ? "Waiting for the server…"
+        : Bootstrap.Alarm.State switch
+        {
+            AlarmState.Active => "Alarm already active.",
+            AlarmState.Confirming => "Confirmation in progress.",
+            AlarmState.Stopping => "Sirens are stopping.",
+            _ => "Alarm state unknown: waiting for the server.",
+        };
+    private bool CanStop => CanOperateAlarm && Bootstrap.Alarm.State is not AlarmState.Off;
+    private string CameraNames(IReadOnlyList<string> ids) => string.Join(" + ", ids.Select(id =>
+        Bootstrap.Cameras.FirstOrDefault(camera => camera.Id == id)?.Name ?? id));
+    private Task ToggleAudio() => SetAudioEnabled.InvokeAsync(!Preferences.AudioEnabled);
+    private Task PinFocusedCamera() => FocusedCameraId is null ? Task.CompletedTask : PinCamera.InvokeAsync(FocusedCameraId);
+    private ElementReference _confirmButton;
+    private ElementReference _activationButton;
+    private ElementReference _dialog;
+    private Guid? _focusedIntentId;
+    private bool _restoreActivationFocus;
+    private string? _observedMediaPath;
+    private bool _mediaFailed;
+    private string _observedMediaState = "reconnecting";
+    private int? _frameAge;
+    private string _delivery = "snapshot";
+    private ElementReference _video;
+    private ElementReference _snapshot;
+    private DotNetObjectReference<MonitorView>? _mediaReference;
+    private string? _playerPath;
+    private bool _disposed;
+
+    [JSInvokable]
+    public Task ObserveMedia(string state, int? ageSeconds, string delivery)
+    {
+        if (_disposed) return Task.CompletedTask;
+        _observedMediaState = state == "live" && (ageSeconds is null || ageSeconds > 10 || ageSeconds < 0)
+            ? "reconnecting" : state;
+        _frameAge = ageSeconds;
+        _delivery = delivery;
+        return InvokeAsync(StateHasChanged);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        if (_playerPath is not null) await JS.InvokeVoidAsync("watchfloorLive.stop", _video);
+        _mediaReference?.Dispose();
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (!string.Equals(_observedMediaPath, MediaPath, StringComparison.Ordinal))
+        {
+            _observedMediaPath = MediaPath;
+            _mediaFailed = false;
+            _observedMediaState = "reconnecting";
+            _frameAge = null;
+        }
+    }
+
+    private void HandleMediaError() => _mediaFailed = true;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        _ = firstRender;
+        if (_playerPath != MediaPath || _mediaFailed || ConnectionState is not ClientConnectionState.Online)
+        {
+            if (_playerPath is not null) await JS.InvokeVoidAsync("watchfloorLive.stop", _video);
+            _playerPath = ConnectionState is ClientConnectionState.Online && !_mediaFailed ? MediaPath : null;
+            if (_playerPath is not null)
+            {
+                _mediaReference ??= DotNetObjectReference.Create(this);
+                await JS.InvokeVoidAsync("watchfloorLive.start", _video, _snapshot, _playerPath, _mediaReference, Preferences.AudioEnabled);
+            }
+        }
+        if (_playerPath is not null) await JS.InvokeVoidAsync("watchfloorLive.audio", _video, Preferences.AudioEnabled);
+        if (PendingAlarmIntent is not null && _focusedIntentId != PendingAlarmIntent.Id)
+        {
+            _focusedIntentId = PendingAlarmIntent.Id;
+            await JS.InvokeVoidAsync("watchfloorDialog.show", _dialog);
+            await _confirmButton.FocusAsync();
+        }
+        else if (PendingAlarmIntent is null)
+        {
+            _focusedIntentId = null;
+            if (_restoreActivationFocus)
+            {
+                _restoreActivationFocus = false;
+                await _activationButton.FocusAsync();
+            }
+        }
+    }
+
+    private async Task ConfirmAndRestoreFocusAsync()
+    {
+        _restoreActivationFocus = true;
+        await ConfirmAlarm.InvokeAsync();
+    }
+
+    private async Task CancelAndRestoreFocusAsync()
+    {
+        _restoreActivationFocus = true;
+        await CancelAlarmConfirmation.InvokeAsync();
+    }
+}
