@@ -98,7 +98,7 @@ jobs:
           if docker manifest inspect "$IMAGE" >/dev/null 2>&1; then
             echo "Anonymous pull works." >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "::notice title=GHCR package is private::ghcr.io/mudxtra/overwatch still needs its one-time public visibility set by Ray (docs/RELEASE.md, First package visibility); until then the Supervisor cannot pull it without registry credentials."
+            echo "::notice title=GHCR package is private::ghcr.io/mudxtra/overwatch still needs its one-time public visibility set by a package admin (docs/RELEASE.md, First package visibility); until then the Supervisor cannot pull it without registry credentials."
           fi
       - name: Tag and publish the release (after the image is pushed)
         if: steps.v.outputs.skip != 'true'

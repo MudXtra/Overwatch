@@ -43,8 +43,8 @@ The first push to GHCR creates the `ghcr.io/mudxtra/overwatch` package, which Gi
 default. A private package lets the release succeed but stops the Supervisor (and anyone else) from pulling the
 image without registry credentials. The release workflow detects this: after pushing, it logs out of GHCR and tries
 an anonymous `docker manifest inspect`; when that fails it files a notice that the package still needs its
-one-time public visibility change (Package settings -> Change visibility -> Public, done once by Ray or another
-MudXtra owner). Later releases inherit the setting and the check then reports "Anonymous pull works."
+one-time public visibility change (Package settings -> Change visibility -> Public, done once by a
+package admin). Later releases inherit the setting and the check then reports "Anonymous pull works."
 
 ## What releases never do
 
