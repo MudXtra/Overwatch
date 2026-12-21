@@ -4,8 +4,9 @@ FROM mcr.microsoft.com/dotnet/aspnet:11.0.0-resolute-amd64@sha256:4b8a4aa9ede33b
 
 ARG SOURCE_DATE_EPOCH=0
 ARG VCS_REVISION=unknown
+ARG ADDON_VERSION
 LABEL org.opencontainers.image.title="Overwatch" \
-      org.opencontainers.image.version="0.1.0" \
+      org.opencontainers.image.version="${ADDON_VERSION}" \
       org.opencontainers.image.source="https://github.com/MudXtra/Overwatch" \
       org.opencontainers.image.revision="${VCS_REVISION}"
 

@@ -30,8 +30,6 @@ fi
 readonly manifest="$root/overwatch/config.yaml"
 readonly manifest_version="$(sed -n -E 's/^version:[[:space:]]*"?([^"#[:space:]]+)"?[[:space:]]*(#.*)?$/\1/p' "$manifest" | head -n1)"
 [[ -n "$manifest_version" ]] || { printf 'no version in %s\n' "$manifest" >&2; exit 69; }
-grep -qF "org.opencontainers.image.version=\"$manifest_version\"" "$root/deploy/home-assistant-app/Dockerfile" \
-    || { printf 'Dockerfile image.version label does not match manifest version %s\n' "$manifest_version" >&2; exit 69; }
 [[ "$(awk '/^arch:/ {a=1; next} a && /^[[:space:]]+- / {gsub(/[[:space:]]*- /, ""); printf "%s ", $0; next} a {exit}' "$manifest")" == 'amd64 ' ]] \
     || { printf 'manifest arch must be exactly amd64\n' >&2; exit 69; }
 
@@ -62,6 +60,7 @@ docker buildx build \
     --sbom=false \
     --build-arg "SOURCE_DATE_EPOCH=$epoch" \
     --build-arg "VCS_REVISION=$revision" \
+    --build-arg "ADDON_VERSION=$manifest_version" \
     --output "type=oci,dest=$stage/image.oci.tar,rewrite-timestamp=true,name=$tag" \
     --file "$root/deploy/home-assistant-app/Dockerfile" \
     "$root"
