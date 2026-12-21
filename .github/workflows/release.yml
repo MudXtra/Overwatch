@@ -74,7 +74,9 @@ jobs:
           deploy/home-assistant-app/scripts/changelog-entry.sh "$v" overwatch/CHANGELOG.md > "$RUNNER_TEMP/changelog-section.md"
       - if: steps.v.outputs.skip != 'true'
         uses: actions/setup-dotnet@v6
-        with: { global-json-file: global.json }   # build-image.sh requires the exact pinned SDK
+        # Why a private root: the runner's shared /usr/share/dotnet also holds 11.0.101, whose 11.0.1 workload manifest breaks restore (NU1004); only the pinned SDK goes here.
+        env: { DOTNET_INSTALL_DIR: "${{ runner.temp }}/overwatch-dotnet" }
+        with: { global-json-file: global.json, skip-lts-prepass: true }   # build-image.sh requires the exact pinned SDK
       - if: steps.v.outputs.skip != 'true'
         uses: docker/setup-buildx-action@v4
       - if: steps.v.outputs.skip != 'true'
