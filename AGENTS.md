@@ -64,7 +64,7 @@ Home Assistant, cameras, sirens, notification services, and any other deployed s
 * State-changing requests and WebSocket upgrades need an `Origin` whose authority equals the request host. State changes need the double-submit CSRF pair. CORS and rate limits stay strict.
 * Demo mode serves the built-in sample catalog and must not reach a real Home Assistant, camera, or siren.
 * Do not install this as a Home Assistant app, operate a camera or siren, send a notification, or change an external system unless the active task explicitly authorizes that exact action.
-* No supported Home Assistant add-on installation or published image is provided. Do not invent a registry or install workaround.
+* The experimental add-on is installed through this repository (`repository.yaml`, `overwatch/`) and its image is published only by `.github/workflows/release.yml` from `main` (see `docs/RELEASE.md`). Agents never publish an image, push, tag, create a release, or change package visibility unless the task explicitly authorizes that exact action. Do not invent another registry or install workaround.
 
 ## Working rules
 

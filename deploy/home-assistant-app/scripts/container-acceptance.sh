@@ -15,7 +15,8 @@ set -euo pipefail
 umask 022
 
 readonly script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-readonly package_dir="$(cd "$script_dir/.." && pwd -P)"
+# The canonical discoverable add-on manifest lives at the repository root, in overwatch/.
+readonly manifest_path="$(cd "$script_dir/../../.." && pwd -P)/overwatch/config.yaml"
 
 readonly door_subnet=172.30.32.0/23
 readonly door_gateway=172.30.32.1
@@ -501,7 +502,7 @@ main() {
     fi
     [[ $# -eq 1 ]] || { printf 'usage: %s <local-image-reference>\n' "$0" >&2; return 64; }
 
-    check_manifest "$package_dir/config.yaml" || return 1
+    check_manifest "$manifest_path" || return 1
     image="$1"
     readonly image_id="$(docker image inspect "$image" --format '{{.Id}}')"
     printf 'image=%s\n' "$image_id"

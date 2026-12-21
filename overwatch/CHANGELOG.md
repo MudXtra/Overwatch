@@ -1,6 +1,23 @@
 # Changelog
 
-These entries describe earlier development stages, not supported releases or installation instructions. This experimental repository does not publish add-on images or releases.
+The current release is 0.1.0, an experimental Home Assistant add-on published from this repository. Entries below
+0.1.0 describe earlier development stages of the same app, kept for history; they are not separate releases.
+
+## 0.1.0
+
+Experimental — first public release. Overwatch is not yet a supported product: expect rough edges, and treat its
+Home Assistant-facing behavior as subject to change while the add-on carries the experimental stage.
+
+- **What 0.1.0 is.** The Home Assistant add-on packaging for Overwatch: the `overwatch` add-on (amd64), its
+  Ingress-only server, and the first published image, `ghcr.io/mudxtra/overwatch:0.1.0`. Merging a version bump to
+  main publishes that version's image, tag and GitHub release (see `docs/RELEASE.md`). The historical stage entries
+  below describe the same app before public packaging; their wording is unchanged.
+- **Install is via this repository.** Add `https://github.com/MudXtra/Overwatch` to Home Assistant's add-on
+  repositories and install **Overwatch**. Until the GHCR package is marked public (a one-time step after the first
+  release, documented in `docs/RELEASE.md`), the Supervisor needs registry credentials to pull the image.
+- **The app still opens in the demo.** A fresh install shows the built-in demo (sample cameras, a sample siren,
+  sample incidents) and reads nothing from Home Assistant until an administrator presses **Connect my Home
+  Assistant**. The service answers only the Supervisor's Ingress peer, plus its own health check.
 
 ## 1.0.0-stage7.2
 

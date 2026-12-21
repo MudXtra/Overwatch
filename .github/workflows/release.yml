@@ -1,0 +1,109 @@
+name: release
+# Runs automatically on every push to main (that is, when a PR is merged) and can also be run by hand:
+# Actions -> release -> Run workflow, on main (the manual retry path; a by-hand run on any other ref fails).
+# It reads `version` (V) from overwatch/config.yaml, builds the image with the shared routine
+# (deploy/home-assistant-app/scripts/build-image.sh, the same one CI runs) and pushes exactly
+# ghcr.io/mudxtra/overwatch:V - no latest tag, no attestation index - and only after that push succeeded creates
+# the tag vV on the same commit and a GitHub release vV whose notes are the overwatch/CHANGELOG.md section for V
+# followed by notes generated from the merged PRs (.github/release.yml categories). A push whose version was
+# already released SKIPS cleanly (notice: bump the version to release; this is every merge that does not bump it),
+# while a by-hand run of a released version fails: a released version is never released again. Refuses any ref
+# other than main, a V that is not plain MAJOR.MINOR.PATCH, and a V whose CHANGELOG section is missing or empty
+# (changelog-entry.sh is the judge). The tag only exists once the image does, so a run that failed before the end
+# can be run again by hand. GITHUB_TOKEN creates the tag, which starts no further workflow.
+on:
+  push: { branches: [main] }
+  workflow_dispatch: {}
+permissions: {}
+concurrency: { group: release, cancel-in-progress: false }   # serialized: one release at a time, never cancelled mid-push
+defaults: { run: { shell: bash } }
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+  NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions: { contents: write, packages: write }
+    steps:
+      - name: Only from main
+        run: |
+          if [[ $GITHUB_REF != refs/heads/main ]]; then
+            echo "::error::the release workflow runs on main only (this run is on $GITHUB_REF); choose main in 'Use workflow from'"
+            exit 1
+          fi
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - name: Commit must be on origin/main
+        run: |
+          git fetch --no-tags origin main:refs/remotes/origin/main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::commit $GITHUB_SHA is not reachable from origin/main"
+            exit 1
+          fi
+      - id: v
+        name: Read the version; it must be unreleased and have a non-empty CHANGELOG section
+        run: |
+          v=$(sed -n -E 's/^version:[[:space:]]*"?([0-9]+\.[0-9]+\.[0-9]+)"?[[:space:]]*(#.*)?$/\1/p' overwatch/config.yaml)
+          v=${v%%$'\n'*}
+          if [[ -z $v ]]; then
+            echo "::error::could not read a plain MAJOR.MINOR.PATCH 'version:' from overwatch/config.yaml"
+            exit 1
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+          if [[ -n $(git ls-remote --tags origin "refs/tags/v$v") ]]; then
+            if [[ $GITHUB_EVENT_NAME == push ]]; then
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              echo "::notice title=Nothing to release::v$v already released; bump overwatch/config.yaml version to release"
+              echo "v$v already released; bump overwatch/config.yaml version to release" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "::error::the tag v$v already exists on origin; a released version is never released again. Bump version in overwatch/config.yaml (and add its CHANGELOG section) in a PR, merge it (that releases it), or run this again after bumping."
+            exit 1
+          fi
+          if ! deploy/home-assistant-app/scripts/changelog-entry.sh "$v" overwatch/CHANGELOG.md >/dev/null; then
+            echo "::error::overwatch/CHANGELOG.md has no non-empty section '## $v'"
+            exit 1
+          fi
+          deploy/home-assistant-app/scripts/changelog-entry.sh "$v" overwatch/CHANGELOG.md > "$RUNNER_TEMP/changelog-section.md"
+      - if: steps.v.outputs.skip != 'true'
+        uses: actions/setup-dotnet@v6
+        with: { global-json-file: global.json }   # build-image.sh requires the exact pinned SDK
+      - if: steps.v.outputs.skip != 'true'
+        uses: docker/setup-buildx-action@v4
+      - if: steps.v.outputs.skip != 'true'
+        uses: docker/login-action@v4
+        with: { registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}" }
+      - if: steps.v.outputs.skip != 'true'
+        name: Build with the shared routine and push exactly the versioned image (no latest, no attestation index)
+        env:
+          IMAGE: ghcr.io/mudxtra/overwatch:${{ steps.v.outputs.version }}
+        run: |
+          umask 077
+          deploy/home-assistant-app/scripts/build-image.sh "$IMAGE"   # provenance/sbom are off inside: a plain single manifest
+          docker push "$IMAGE"
+          echo "Pushed $IMAGE" >> "$GITHUB_STEP_SUMMARY"
+      - name: Anonymous pull check
+        if: steps.v.outputs.skip != 'true'
+        env:
+          IMAGE: ghcr.io/mudxtra/overwatch:${{ steps.v.outputs.version }}
+        run: |
+          docker logout ghcr.io
+          if docker manifest inspect "$IMAGE" >/dev/null 2>&1; then
+            echo "Anonymous pull works." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::notice title=GHCR package is private::ghcr.io/mudxtra/overwatch still needs its one-time public visibility set by Ray (docs/RELEASE.md, First package visibility); until then the Supervisor cannot pull it without registry credentials."
+          fi
+      - name: Tag and publish the release (after the image is pushed)
+        if: steps.v.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ steps.v.outputs.version }}
+        run: |
+          # The CHANGELOG section for V (written by the shared changelog-entry.sh above) goes first; --generate-notes
+          # appends the notes generated from the merged PRs since the previous release tag, grouped by .github/release.yml.
+          # gh creates the tag vV on $GITHUB_SHA.
+          gh release create "v$V" --target "$GITHUB_SHA" --title "v$V" --notes-file "$RUNNER_TEMP/changelog-section.md" --generate-notes
+          echo "Released v$V: image ghcr.io/mudxtra/overwatch:$V, tag and release created." >> "$GITHUB_STEP_SUMMARY"

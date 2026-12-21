@@ -5,5 +5,5 @@ args:
   HOST_DOTNET_SDK_VERSION: 11.0.100
   JQ_IMAGE: ghcr.io/jqlang/jq:1.8.2@sha256:b9c68867e5766576263a222e91db3de422d802069c7af70440e667a95344e486
 labels:
-  org.opencontainers.image.title: Camera Security Dashboard Home Assistant App
-  org.opencontainers.image.source: local-ingress-candidate
+  org.opencontainers.image.title: Overwatch
+  org.opencontainers.image.source: https://github.com/MudXtra/Overwatch

@@ -13,6 +13,7 @@ public sealed class HomeAssistantPackageTests
 
     private static readonly string Root = FindRepositoryRoot();
     private static readonly string Package = Path.Combine(Root, "deploy", "home-assistant-app");
+    private static readonly string Addon = Path.Combine(Root, "overwatch");
     private static readonly string PackageTests = Path.Combine(Root, "tests", "CameraSecurityDashboard.Package.Tests");
 
     private static readonly TimeSpan OutputDrainGrace = TimeSpan.FromSeconds(60);
@@ -181,7 +182,7 @@ public sealed class HomeAssistantPackageTests
     [Fact]
     public void RingLifecycleRequiresExplicitPackageOptInAndValidatedCameraMappings()
     {
-        var config = Read("config.yaml");
+        var config = ReadAddon("config.yaml");
         var entrypoint = Read(EntrypointPath);
         Assert.Contains("allow_ring_commands: false", config, StringComparison.Ordinal);
         Assert.Contains("Dashboard__HomeAssistant__AllowRingCommands", entrypoint, StringComparison.Ordinal);
@@ -224,7 +225,7 @@ public sealed class HomeAssistantPackageTests
     [Fact]
     public void ManifestRequestsMinimumSupervisorAccess()
     {
-        var manifest = Read("config.yaml");
+        var manifest = ReadAddon("config.yaml");
 
         Assert.Contains("host_network: false", manifest, StringComparison.Ordinal);
         Assert.Contains("homeassistant_api: true", manifest, StringComparison.Ordinal);
@@ -238,7 +239,7 @@ public sealed class HomeAssistantPackageTests
     [Fact]
     public void ManifestDeclaresTheIngressSidebarPanelAndNoOtherDoor()
     {
-        var manifest = Read("config.yaml");
+        var manifest = ReadAddon("config.yaml");
         var top = YamlEntries(manifest);
 
         Assert.Equal("true", TopLevelValue(top, "ingress"));
@@ -256,8 +257,8 @@ public sealed class HomeAssistantPackageTests
     [Fact]
     public void ManifestOptionsSchemaAndTranslationsAreExactlyTheSurvivingOptionSet()
     {
-        var manifest = Read("config.yaml");
-        var translations = Read("translations/en.yaml");
+        var manifest = ReadAddon("config.yaml");
+        var translations = ReadAddon("translations/en.yaml");
         var options = YamlEntries(manifest, "options").Select(entry => entry.Key).ToArray();
         var schema = YamlEntries(manifest, "schema").Select(entry => entry.Key).ToArray();
         var translated = YamlEntries(translations, "configuration").Select(entry => entry.Key).ToArray();
@@ -277,7 +278,7 @@ public sealed class HomeAssistantPackageTests
     [Fact]
     public void DisplayNameOptionIsTheFourNameListWithOverwatchListedFirstAndDefault()
     {
-        var manifest = Read("config.yaml");
+        var manifest = ReadAddon("config.yaml");
         var options = YamlEntries(manifest, "options").ToDictionary(entry => entry.Key, entry => entry.Value, StringComparer.Ordinal);
         var schema = YamlEntries(manifest, "schema").ToDictionary(entry => entry.Key, entry => entry.Value, StringComparer.Ordinal);
 
@@ -289,7 +290,7 @@ public sealed class HomeAssistantPackageTests
     [Fact]
     public void ManifestKeepsSafeDefaultsExactSchemaTypesAndCarriesNoSecrets()
     {
-        var manifest = Read("config.yaml");
+        var manifest = ReadAddon("config.yaml");
         var options = YamlEntries(manifest, "options").ToDictionary(entry => entry.Key, entry => entry.Value, StringComparer.Ordinal);
         var schema = YamlEntries(manifest, "schema").ToDictionary(entry => entry.Key, entry => entry.Value, StringComparer.Ordinal);
 
@@ -363,7 +364,7 @@ public sealed class HomeAssistantPackageTests
     [Fact]
     public void ImageAndBuildLabelsMatchTheManifestAndCarryNoStageFourResidue()
     {
-        var version = TopLevelValue(YamlEntries(Read("config.yaml")), "version");
+        var version = TopLevelValue(YamlEntries(ReadAddon("config.yaml")), "version");
 
         Assert.Contains($"org.opencontainers.image.version=\"{version}\"", Read("Dockerfile"), StringComparison.Ordinal);
         Assert.DoesNotContain("stage-4", Read("build.yaml"), StringComparison.OrdinalIgnoreCase);
@@ -609,14 +610,16 @@ public sealed class HomeAssistantPackageTests
         }
 
         var readme = File.ReadAllText(Path.Combine(Root, "README.md"));
-        Assert.Contains("Experimental, not ready for general use", readme, StringComparison.Ordinal);
-        Assert.Contains(
-            "No supported Home Assistant add-on installation or published image is provided yet",
-            readme,
-            StringComparison.Ordinal);
+        Assert.Contains("Status: experimental", readme, StringComparison.Ordinal);
+        Assert.Contains("not ready for general use", readme, StringComparison.Ordinal);
+        Assert.Contains("https://github.com/MudXtra/Overwatch", readme, StringComparison.Ordinal);
+        Assert.DoesNotContain("No supported Home Assistant add-on installation", readme, StringComparison.Ordinal);
     }
 
     private static string Read(string relativePath) => File.ReadAllText(Path.Combine(Package, relativePath));
+
+    /// <summary>Reads a file from the root add-on directory (the canonical discoverable manifest set).</summary>
+    private static string ReadAddon(string relativePath) => File.ReadAllText(Path.Combine(Addon, relativePath));
 
     private static string OptionsJsonWith(string? auditRetentionJson, string? storageFloorJson)
     {
@@ -653,7 +656,7 @@ public sealed class HomeAssistantPackageTests
 
     private static string WriteMutatedManifest(string mutation)
     {
-        var manifest = Read("config.yaml");
+        var manifest = ReadAddon("config.yaml");
         var mutated = mutation switch
         {
             "unchanged" => manifest,

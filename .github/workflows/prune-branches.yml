@@ -1,0 +1,31 @@
+name: prune-branches
+# Deletes this project's disposable reserved packaging branches once they are fully merged into main.
+# The candidate set is an allowlist, not "everything merged": only branches under packaging/ are ever considered.
+# main, hold and release are protected, and every other (unrelated) branch is left alone even when merged.
+# Deletion happens only through this workflow (git push --delete; never --force) - no agent deletes branches by hand.
+on:
+  push: { branches: [main] }
+  workflow_dispatch: {}
+permissions: { contents: write }
+concurrency: { group: prune-branches, cancel-in-progress: false }
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - name: Delete fully merged packaging branches (allowlist; main/hold/release protected)
+        run: |
+          set -euo pipefail
+          git fetch --prune origin "+refs/heads/*:refs/remotes/origin/*"
+          for ref in $(git for-each-ref --format="%(refname:strip=3)" refs/remotes/origin); do
+            case "$ref" in
+              main|hold|release|HEAD) continue ;;    # protected, always
+              packaging/*) ;;                        # the only disposable namespace in this project
+              *) continue ;;                         # unrelated branches are never touched
+            esac
+            if git merge-base --is-ancestor "origin/$ref" origin/main; then
+              git push origin --delete "$ref"
+            fi
+          done
