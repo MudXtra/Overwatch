@@ -3,7 +3,7 @@
 # Usage: changelog-entry.sh <version> [changelog-path]. Exits 1 when the version has no non-empty entry.
 set -euo pipefail
 version="${1:?usage: changelog-entry.sh <version> [changelog-path]}"
-file="${2:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." >/dev/null && pwd)/overwatch/CHANGELOG.md}"
+file="${2:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." >/dev/null && pwd)/overwatch/CHANGELOG.md}"
 entry="$(awk -v heading="## ${version}" '
     $0 == heading { capture = 1; next }
     capture && /^## / { exit }

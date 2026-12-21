@@ -364,9 +364,13 @@ public sealed class HomeAssistantPackageTests
     [Fact]
     public void ImageAndBuildLabelsMatchTheManifestAndCarryNoStageFourResidue()
     {
-        var version = TopLevelValue(YamlEntries(ReadAddon("config.yaml")), "version");
+        var dockerfile = Read("Dockerfile");
+        var buildScript = Read("scripts/build-image.sh");
 
-        Assert.Contains($"org.opencontainers.image.version=\"{version}\"", Read("Dockerfile"), StringComparison.Ordinal);
+        Assert.Contains("ARG ADDON_VERSION", dockerfile, StringComparison.Ordinal);
+        Assert.Contains("org.opencontainers.image.version=\"${ADDON_VERSION}\"", dockerfile, StringComparison.Ordinal);
+        Assert.Contains("--build-arg \"ADDON_VERSION=$manifest_version\"", buildScript, StringComparison.Ordinal);
+        Assert.Contains("== \"$manifest_version\"", buildScript, StringComparison.Ordinal);
         Assert.DoesNotContain("stage-4", Read("build.yaml"), StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("8443", Read("build.yaml"), StringComparison.Ordinal);
         Assert.DoesNotContain("ssl", Read("build.yaml"), StringComparison.OrdinalIgnoreCase);

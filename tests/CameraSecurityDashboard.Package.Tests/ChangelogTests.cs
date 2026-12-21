@@ -25,13 +25,18 @@ public sealed class ChangelogTests
         File.ReadAllLines(Path.Combine(Addon, "config.yaml"))
             .First(line => line.StartsWith("version:", StringComparison.Ordinal))[8..].Trim().Trim('"');
 
-    private static (int Exit, string Output) Entry(string version)
+    private static (int Exit, string Output) Entry(string version, bool useDefaultPath = false)
     {
-        var info = new ProcessStartInfo("bash", [Path.Combine(Package, "scripts", "changelog-entry.sh"), version, Path.Combine(Addon, "CHANGELOG.md")])
+        var info = new ProcessStartInfo("bash", [Path.Combine(Package, "scripts", "changelog-entry.sh"), version])
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
+        if (!useDefaultPath)
+        {
+            info.ArgumentList.Add(Path.Combine(Addon, "CHANGELOG.md"));
+        }
+
         using var process = Process.Start(info)!;
         var output = process.StandardOutput.ReadToEnd();
         process.WaitForExit();
@@ -70,7 +75,7 @@ public sealed class ChangelogTests
     [Fact]
     public void FirstPublicEntryStartsWithExperimentalWording()
     {
-        var (exit, output) = Entry("0.1.0");
+        var (exit, output) = Entry("0.1.0", useDefaultPath: true);
 
         Assert.Equal(0, exit);
         Assert.StartsWith("Experimental", output, StringComparison.Ordinal);
