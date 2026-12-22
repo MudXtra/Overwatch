@@ -1,0 +1,68 @@
+name: ci
+# PRs into main and pushes (branches and main) run the checks the release depends on; nothing is packaged or
+# released here (that is .github/workflows/release.yml, main only). Tags never trigger this workflow.
+# Fork pull requests get a read-only token and run the same checks; they write nothing.
+on:
+  push:
+    branches-ignore: [ci-artifacts]   # reserved: keeps a future artifacts branch from re-triggering ci
+    tags-ignore: ["**"]
+  pull_request: { branches: [main] }
+  workflow_dispatch: {}
+permissions: { contents: read }
+concurrency: { group: "ci-${{ github.ref }}", cancel-in-progress: true }
+defaults: { run: { shell: bash } }               # explicit shell = bash -eo pipefail
+env:
+  DOTNET_NOLOGO: "true"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "true"
+  NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
+jobs:
+  guards:                                         # seconds; fails fast on package-shape policy violations, the expensive jobs wait for it
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: The current version has a changelog entry
+        run: |
+          version="$(sed -n 's/^version: *//p' overwatch/config.yaml | tr -d '"' | head -n1)"
+          deploy/home-assistant-app/scripts/changelog-entry.sh "$version" overwatch/CHANGELOG.md >/dev/null
+      - name: Manifest shape (Ingress is the only door; no Docker needed)
+        run: deploy/home-assistant-app/scripts/container-acceptance.sh --check-manifest overwatch/config.yaml
+
+  dotnet:
+    needs: guards
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        # Why a private root: the runner's shared /usr/share/dotnet also holds 11.0.101, whose 11.0.1 workload manifest breaks restore (NU1004); only the pinned SDK goes here.
+        env: { DOTNET_INSTALL_DIR: "${{ runner.temp }}/overwatch-dotnet" }
+        with: { global-json-file: global.json, skip-lts-prepass: true }   # the pinned SDK from global.json, not the runner default
+      - uses: actions/cache@v6
+        with:
+          path: .nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('global.json', 'Directory.Packages.props', '**/*.csproj', '**/packages.lock.json') }}
+          restore-keys: nuget-${{ runner.os }}-
+      - name: Restore (locked)
+        run: umask 077 && dotnet restore CameraSecurityDashboard.slnx --locked-mode
+      - name: Build (warnings are errors)
+        run: umask 077 && dotnet build CameraSecurityDashboard.slnx -c Release --no-restore -warnaserror -m:1
+      - name: Publish the client for the browser tests
+        run: umask 077 && dotnet publish src/CameraSecurityDashboard.Client/CameraSecurityDashboard.Client.csproj -c Release --no-restore -o artifacts/browser-client
+      - name: Tests (all projects; the package tests build and boot the image, the browser tests compare the baselines)
+        run: umask 077 && dotnet test CameraSecurityDashboard.slnx -c Release --no-build --no-restore -m:1
+
+  image-smoke:                                    # the shared build routine plus the existing safe container fixtures; local only, nothing is pushed
+    needs: guards
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        # Why a private root: the runner's shared /usr/share/dotnet also holds 11.0.101, whose 11.0.1 workload manifest breaks restore (NU1004); only the pinned SDK goes here.
+        env: { DOTNET_INSTALL_DIR: "${{ runner.temp }}/overwatch-dotnet" }
+        with: { global-json-file: global.json, skip-lts-prepass: true }   # build-image.sh requires the exact pinned SDK
+      - uses: docker/setup-buildx-action@v4
+      - name: Build the image with the shared routine (loaded into the local daemon)
+        run: umask 077 && deploy/home-assistant-app/scripts/build-image.sh overwatch:ci
+      - name: Container acceptance against the built image (Ingress-only door, fixtures only; no published port, no Home Assistant)
+        run: umask 077 && deploy/home-assistant-app/scripts/container-acceptance.sh overwatch:ci

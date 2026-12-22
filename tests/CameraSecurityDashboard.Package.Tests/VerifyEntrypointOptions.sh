@@ -36,7 +36,7 @@ if [[ "$mode" == defaults ]]; then
         key=$1; sub(/:$/, "", key)
         value=$0; sub(/^  [A-Za-z_]+: */, "", value)
         print key "\t" value
-    }' "$root/deploy/home-assistant-app/config.yaml" | /usr/bin/jq -Rn '[inputs | split("\t") | {(.[0]): (.[1] |
+    }' "$root/overwatch/config.yaml" | /usr/bin/jq -Rn '[inputs | split("\t") | {(.[0]): (.[1] |
         if . == "\"\"" then ""
         elif . == "true" then true
         elif . == "false" then false

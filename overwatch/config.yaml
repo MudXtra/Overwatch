@@ -1,9 +1,12 @@
-name: Camera Security Dashboard
-version: 1.0.0-stage7.2
-slug: camera_security_dashboard
+name: Overwatch
+version: 0.1.0
+slug: overwatch
 description: Security-first Watchfloor camera dashboard
+url: https://github.com/MudXtra/Overwatch
 arch:
   - amd64
+image: ghcr.io/mudxtra/overwatch   # no tag (the Supervisor rejects one); it pulls ghcr.io/mudxtra/overwatch:<version>
+stage: experimental                 # first public experimental release; supported installs wait for the stable stage
 startup: application
 boot: auto
 init: false

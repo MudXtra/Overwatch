@@ -47,7 +47,19 @@ dotnet test tests/CameraSecurityDashboard.BrowserTests/CameraSecurityDashboard.B
 
 `UPDATE_SCREENSHOTS=1` rewrites those baselines. Leave it unset to check them.
 
-The package scripts under `tests/CameraSecurityDashboard.Package.Tests` that build a container need Docker. They are not an install method.
+The package scripts under `tests/CameraSecurityDashboard.Package.Tests` that build a container need Docker. They test the package locally; the supported way to install is the add-on repository in `README.md`.
+
+## Add-on packaging
+
+| Path | Responsibility |
+| --- | --- |
+| `repository.yaml` | Home Assistant add-on repository manifest (name, URL, maintainer) |
+| `overwatch/` | The one discoverable add-on: `config.yaml` (version, image, stage, Ingress), `CHANGELOG.md`, `translations/` |
+| `deploy/home-assistant-app` | Container build inputs: `Dockerfile`, `build.yaml`, `rootfs/`, and `scripts/` (`build-image.sh` is the shared build routine CI and release both run) |
+| `.github/workflows` | `ci.yml` (checks, build, tests, local image smoke; nothing is published), `release.yml` (main only), `prune-branches.yml` |
+| `docs/RELEASE.md` | Release, retry, update and first-package-visibility steps |
+
+Checks that need no Docker: `deploy/home-assistant-app/scripts/changelog-entry.sh <version> overwatch/CHANGELOG.md` and `deploy/home-assistant-app/scripts/container-acceptance.sh --check-manifest overwatch/config.yaml`. The image smoke is `deploy/home-assistant-app/scripts/build-image.sh overwatch:local` then `deploy/home-assistant-app/scripts/container-acceptance.sh overwatch:local`; it needs Docker and the exact SDK from `global.json`, runs on a throwaway local network and publishes nothing.
 
 ## Sample catalog
 

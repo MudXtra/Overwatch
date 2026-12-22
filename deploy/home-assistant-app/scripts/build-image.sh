@@ -16,6 +16,23 @@ else
 fi
 [[ "$epoch" =~ ^[0-9]+$ ]] || { printf 'SOURCE_DATE_EPOCH must be an integer\n' >&2; exit 69; }
 
+# The OCI revision label is the commit being built (VCS_REVISION overrides it for Git-free source exports).
+if [[ -n "${VCS_REVISION:-}" ]]; then
+    readonly revision="$VCS_REVISION"
+elif revision_value="$(git -C "$root" rev-parse HEAD 2>/dev/null)"; then
+    readonly revision="$revision_value"
+else
+    readonly revision=unknown
+fi
+[[ "$revision" =~ ^([0-9a-f]{40}|unknown)$ ]] || { printf 'VCS_REVISION must be a 40-hex commit or unknown\n' >&2; exit 69; }
+
+# The version and architecture the image claims must be the manifest's: overwatch/config.yaml is the one source.
+readonly manifest="$root/overwatch/config.yaml"
+readonly manifest_version="$(sed -n -E 's/^version:[[:space:]]*"?([^"#[:space:]]+)"?[[:space:]]*(#.*)?$/\1/p' "$manifest" | head -n1)"
+[[ -n "$manifest_version" ]] || { printf 'no version in %s\n' "$manifest" >&2; exit 69; }
+[[ "$(awk '/^arch:/ {a=1; next} a && /^[[:space:]]+- / {gsub(/[[:space:]]*- /, ""); printf "%s ", $0; next} a {exit}' "$manifest")" == 'amd64 ' ]] \
+    || { printf 'manifest arch must be exactly amd64\n' >&2; exit 69; }
+
 [[ "$(dotnet --version)" == 11.0.100 ]] || {
     printf 'exact SDK 11.0.100 is required\n' >&2
     exit 69
@@ -42,9 +59,17 @@ docker buildx build \
     --provenance=false \
     --sbom=false \
     --build-arg "SOURCE_DATE_EPOCH=$epoch" \
+    --build-arg "VCS_REVISION=$revision" \
+    --build-arg "ADDON_VERSION=$manifest_version" \
     --output "type=oci,dest=$stage/image.oci.tar,rewrite-timestamp=true,name=$tag" \
     --file "$root/deploy/home-assistant-app/Dockerfile" \
     "$root"
 
 docker load --input "$stage/image.oci.tar" >/dev/null
+[[ "$(docker image inspect "$tag" --format '{{.Os}}/{{.Architecture}}')" == linux/amd64 ]] \
+    || { printf 'built image is not linux/amd64\n' >&2; exit 70; }
+[[ "$(docker image inspect "$tag" --format '{{index .Config.Labels "org.opencontainers.image.version"}}')" == "$manifest_version" ]] \
+    || { printf 'built image version label is not %s\n' "$manifest_version" >&2; exit 70; }
+[[ "$(docker image inspect "$tag" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" == "$revision" ]] \
+    || { printf 'built image revision label is not %s\n' "$revision" >&2; exit 70; }
 docker image inspect "$tag" --format '{{.Id}}'
